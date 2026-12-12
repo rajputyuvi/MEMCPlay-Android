@@ -3,6 +3,8 @@ package com.memcplay.app.screens
 import android.graphics.BitmapFactory
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
@@ -73,7 +75,14 @@ class ScreenshotTest {
     private fun library(): LibraryStore {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val array = JSONArray()
-        sampleLibrary().forEach { array.put(it.toJson()) }
+        // The library hides files that no longer exist, so give each sample a real (empty) file.
+        val dir = File(ctx.cacheDir, "samples").apply { mkdirs() }
+        sampleLibrary().map { item ->
+            if (item.source == MediaItem.Source.FILE) {
+                val f = File(dir, item.location.substringAfterLast('/')).apply { writeText("") }
+                item.copy(location = android.net.Uri.fromFile(f).toString())
+            } else item
+        }.forEach { array.put(it.toJson()) }
         File(ctx.filesDir, "library.json").writeText(array.toString())
         mapOf("m1" to "t7", "e1" to "t3", "e2" to "t4", "e3" to "t3", "e4" to "t4", "v1" to "t5", "v2" to "t6", "v3" to "t4")
             .forEach { (id, img) -> Thumbnails.put(id, shot(img)) }
@@ -102,7 +111,7 @@ class ScreenshotTest {
         val frame = shot("movie").asImageBitmap()
         compose.setContent {
             MemcTheme {
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
                     Image(frame, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                     PlayerScreen(fake, "Megamind – Official Trailer", "Video • 2:32", inPip = false,
                         onClose = {}, onPip = {}, onLoadSubtitle = {}, onRotate = {}, maxRefresh = 144f,
