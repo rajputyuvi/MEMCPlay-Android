@@ -11,11 +11,15 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.math.roundToInt
 
-/** RIFE v4.25 lite sizes shipped with the app (frames are stretched to the size; motion is scaled back). */
+/**
+ * Working sizes for RIFE v4.6 (one model, any size; frames are stretched to the size and the
+ * motion is scaled back to the full picture). [fileName] is only an id for saved results.
+ */
 enum class RifeModel(val fileName: String, val width: Int, val height: Int, val label: String, val kind: String) {
-    FAST("rife425_512x256", 512, 256, "512×256", "fast"),
-    BEST("rife425_768x384", 768, 384, "768×384", "sharp"),
-    HD("rife425_896x512", 896, 512, "896×512", "HD, as iPhone");
+    LIGHT("rife46_320x160", 320, 160, "320×160", "lightest"),
+    FAST("rife46_448x224", 448, 224, "448×224", "fast"),
+    BEST("rife46_640x320", 640, 320, "640×320", "sharp"),
+    HD("rife46_896x512", 896, 512, "896×512", "HD");
 
     /** Speed-test result for this size on this device (ms per frame pair, faster of GPU and CPU), or null. */
     fun savedMillis(context: Context): Float? =
@@ -45,7 +49,7 @@ enum class RifeModel(val fileName: String, val width: Int, val height: Int, val 
 
     companion object {
         const val PREFS = "memc"
-        const val VERSION = "4.25 lite"
+        const val VERSION = "4.6"
 
         /**
          * The size to start a video with: the largest whose speed-test time fits 85% of the
@@ -55,7 +59,8 @@ enum class RifeModel(val fileName: String, val width: Int, val height: Int, val 
         fun startFor(context: Context, sourceFps: Double): RifeModel {
             chosen(context)?.let { return it }
             val budget = 0.85 * 1000.0 / sourceFps.coerceAtLeast(1.0)
-            return entries.reversed().firstOrNull { m -> m.savedMillis(context)?.let { it <= budget } == true } ?: FAST
+            return entries.reversed().firstOrNull { m -> m.savedMillis(context)?.let { it <= budget } == true }
+                ?: if (FAST.savedMillis(context) != null) LIGHT else FAST
         }
 
         /** The size picked in Settings, or null for Auto. */
@@ -115,7 +120,7 @@ class RifeEngine(private val assets: AssetManager) {
         handler.post {
             val name = runCatching {
                 loadLibrary()
-                nativeInit(assets, m.fileName, m.width, m.height, gpu)
+                nativeInit(assets, m.width, m.height, gpu)
             }.onFailure { Log.w(TAG, "RIFE unavailable", it) }.getOrNull()
             onGpu = name != null && runCatching { nativeUsesGpu() }.getOrDefault(false)
             ready = name != null
@@ -156,7 +161,7 @@ class RifeEngine(private val assets: AssetManager) {
         handler.post {
             try {
                 loadLibrary()
-                val name = nativeInit(assets, m.fileName, m.width, m.height, gpu)
+                val name = nativeInit(assets, m.width, m.height, gpu)
                 if (name == null) return@post
                 if (gpu != nativeUsesGpu()) return@post   // asked for the GPU but there is none
                 device = name
@@ -209,7 +214,7 @@ class RifeEngine(private val assets: AssetManager) {
             if (!loaded) { System.loadLibrary("memcrife"); loaded = true }
         }
 
-        @JvmStatic private external fun nativeInit(assets: AssetManager, name: String, w: Int, h: Int, preferGpu: Boolean): String?
+        @JvmStatic private external fun nativeInit(assets: AssetManager, w: Int, h: Int, preferGpu: Boolean): String?
         @JvmStatic private external fun nativeFlow(a: ByteBuffer, b: ByteBuffer, w: Int, h: Int, out: FloatBuffer): Float
         @JvmStatic private external fun nativeUsesGpu(): Boolean
         @JvmStatic private external fun nativeRelease()

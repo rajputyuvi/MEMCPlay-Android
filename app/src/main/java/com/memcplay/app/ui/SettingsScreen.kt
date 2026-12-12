@@ -98,7 +98,7 @@ fun SettingsScreen(onClose: () -> Unit) {
             }
             Footer(
                 "RIFE works out the motion at this size; the picture itself is always rebuilt at full size (up to " +
-                    "1080p). 896×512 is the iPhone app's HD setting. A fixed size is used even if this device is too " +
+                    "1080p). Auto moves between sizes while you watch: down when RIFE falls behind, up when it has time to spare. A fixed size is used even if this device is too " +
                     "slow for it: the Fast engine then makes the frames RIFE misses.",
             )
             // endregion
@@ -194,7 +194,7 @@ fun SettingsScreen(onClose: () -> Unit) {
                 InfoRow("Device", DeviceProfile.summary)
                 HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
                 Text(
-                    "RIFE v4.25 lite by hzwer (Practical-RIFE), MIT licence.\n" +
+                    "RIFE v4.6 by hzwer (ECCV 2022), ncnn port by nihui (rife-ncnn-vulkan), MIT licence.\n" +
                         "ncnn by Tencent, BSD 3-Clause licence.\n" +
                         "libVLC by VideoLAN, LGPL 2.1 licence.",
                     fontSize = 13.sp, color = Palette.textSecondary, modifier = Modifier.padding(16.dp),

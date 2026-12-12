@@ -686,10 +686,23 @@ class MemcRenderer(private val callbacks: Callbacks, context: android.content.Co
         if (inBackground || System.nanoTime() - rifeLoadedAt < 3_000_000_000L) return
         // A size picked in Settings stays (the fast engine fills what RIFE misses); Auto steps down.
         val current = engine.model ?: return
-        if (RifeModel.chosen(appContext) == null && share in 0 until 67 && current != RifeModel.FAST) {
+        if (RifeModel.chosen(appContext) != null) return
+        if (share in 0 until 67 && current.ordinal > 0) {
             val smaller = RifeModel.entries[current.ordinal - 1]
             Log.i(TAG, "RIFE ${current.label} behind (AI $share%): using ${smaller.label}")
             loadRife(smaller)
+        } else if (share >= 95 && current.ordinal < RifeModel.entries.size - 1 &&
+            System.nanoTime() - rifeLoadedAt > 10_000_000_000L
+        ) {
+            // Well ahead for 10 s: try the next size up if it should still fit (as RIFE 4.6 did in 1.2).
+            val bigger = RifeModel.entries[current.ordinal + 1]
+            val budget = 0.85f * 1000f / sourceFps().toFloat().coerceAtLeast(1f)
+            val area = bigger.width.toFloat() * bigger.height / (current.width.toFloat() * current.height)
+            val expected = bigger.savedMillis(appContext) ?: (rifeMillis * area)
+            if (rifeMillis > 0f && expected <= budget && bigger.width <= procW) {
+                Log.i(TAG, "RIFE ${current.label} ahead (${rifeMillis.toInt()} ms): trying ${bigger.label}")
+                loadRife(bigger)
+            }
         }
     }
 

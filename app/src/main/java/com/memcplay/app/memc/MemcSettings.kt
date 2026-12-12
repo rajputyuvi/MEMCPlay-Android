@@ -28,7 +28,7 @@ enum class MemcSmoothness(val value: Int, val label: String, val strength: Float
 /** Which engine makes the in-between frames. */
 enum class MemcEngine(val value: Int, val label: String, val detail: String) {
     FAST(0, "Fast", "Motion matching on the GPU, light on battery"),
-    AI(1, "AI (RIFE 4.25 lite)", "Neural network motion, best on fast or complex movement");
+    AI(1, "AI (RIFE 4.6)", "Neural network motion, best on fast or complex movement");
 
     companion object {
         fun from(value: Int?): MemcEngine = entries.firstOrNull { it.value == value } ?: FAST
