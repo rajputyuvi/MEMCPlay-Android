@@ -21,7 +21,7 @@ enum class MemcSmoothness(val value: Int, val label: String, val strength: Float
     HIGH(2, "High (smoothest)", 1.0f);
 
     companion object {
-        fun from(value: Int?): MemcSmoothness = entries.firstOrNull { it.value == value } ?: LOW
+        fun from(value: Int?): MemcSmoothness = entries.firstOrNull { it.value == value } ?: HIGH
     }
 }
 

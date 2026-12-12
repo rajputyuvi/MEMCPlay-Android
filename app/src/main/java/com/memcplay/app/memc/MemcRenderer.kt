@@ -56,7 +56,7 @@ class MemcRenderer(private val callbacks: Callbacks, context: android.content.Co
     // region Settings (written on any thread, read on the GL thread)
 
     @Volatile private var targetFps = 60
-    @Volatile private var strength = MemcSmoothness.LOW.strength
+    @Volatile private var strength = MemcSmoothness.HIGH.strength
     @Volatile private var aspect = AspectMode.FIT
     /** Show real frames only (Picture-in-Picture, or the device is hot). */
     @Volatile private var passthrough = false
@@ -126,6 +126,8 @@ class MemcRenderer(private val callbacks: Callbacks, context: android.content.Co
     /** When the current RIFE size finished loading (its first seconds don't count for keeping up). */
     private var rifeLoadedAt = 0L
     /** The start size was chosen from the speed test for this video's frame rate. */
+    /** RIFE had to go down a size in this video: it doesn't try bigger again (no up-down swings). */
+    private var rifeSteppedDown = false
     private var rifeSizeChosen = false
     private val rifeInputs = arrayOfNulls<ByteBuffer>(SLOTS)
     private val rifeInputSize = Array(SLOTS) { IntArray(2) }
@@ -151,6 +153,8 @@ class MemcRenderer(private val callbacks: Callbacks, context: android.content.Co
         var rifeReady = false
         var rifeW = 0
         var rifeH = 0
+        /** Engine the pair ending here was first drawn with (0 not yet, 1 RIFE, 2 Fast): kept for the whole pair. */
+        var drawnWith = 0
     }
 
     private val frames = ArrayDeque<Frame>()
@@ -625,7 +629,7 @@ class MemcRenderer(private val callbacks: Callbacks, context: android.content.Co
         val engine = RifeEngine(assets)
         rife = engine
         aiUnavailable = false
-        rifeSizeChosen = false
+        rifeSizeChosen = false; rifeSteppedDown = false
         loadRife(RifeModel.FAST)
     }
 
@@ -690,8 +694,9 @@ class MemcRenderer(private val callbacks: Callbacks, context: android.content.Co
         if (share in 0 until 67 && current.ordinal > 0) {
             val smaller = RifeModel.entries[current.ordinal - 1]
             Log.i(TAG, "RIFE ${current.label} behind (AI $share%): using ${smaller.label}")
+            rifeSteppedDown = true
             loadRife(smaller)
-        } else if (share >= 95 && current.ordinal < RifeModel.entries.size - 1 &&
+        } else if (!rifeSteppedDown && share >= 95 && current.ordinal < RifeModel.entries.size - 1 &&
             System.nanoTime() - rifeLoadedAt > 10_000_000_000L
         ) {
             // Well ahead for 10 s: try the next size up if it should still fit (as RIFE 4.6 did in 1.2).
@@ -943,7 +948,7 @@ class MemcRenderer(private val callbacks: Callbacks, context: android.content.Co
         val b = if (pick.b >= 0) frames.first { it.seq == pick.b } else null
         val phase = pick.phase
         val interpolate = b != null
-        val key = if (interpolate) "${a.seq}-${b!!.seq}-${(phase * 1000).roundToInt()}-$outW-$aspect-${b.rifeReady}"
+        val key = if (interpolate) "${a.seq}-${b!!.seq}-${(phase * 1000).roundToInt()}-$outW-$aspect-${b.rifeReady && b.drawnWith != 2}"
             else "${a.seq}-$outW-$aspect"
         if (key == lastDrawKey) return
         if (!EGL14.eglMakeCurrent(eglDisplay, window, window, eglContext)) return
@@ -954,7 +959,11 @@ class MemcRenderer(private val callbacks: Callbacks, context: android.content.Co
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         val (qx, qy) = quadScale()
         val rifeOut = if (b != null && b.rifeReady && aiActive()) rifeOuts[(b.seq % FIELD_SLOTS).toInt()] else null
-        if (b != null && rifeOut != null && rifeOut.w == b.rifeW && rifeOut.h == b.rifeH) {
+        // One engine per pair of real frames: switching from Fast to RIFE halfway through a pair
+        // (when RIFE's result arrives late) makes the picture jump back and forth, a wobble.
+        val useRife = b != null && rifeOut != null && rifeOut.w == b.rifeW && rifeOut.h == b.rifeH && b.drawnWith != 2
+        if (b != null && b.drawnWith == 0) b.drawnWith = if (useRife) 1 else 2
+        if (b != null && rifeOut != null && useRife) {
             GLES30.glUseProgram(progRife)
             bindTex(progRife, "uA", 0, slots[a.slot].color.tex)
             bindTex(progRife, "uB", 1, slots[b.slot].color.tex)

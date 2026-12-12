@@ -94,7 +94,13 @@ class FrameClock {
         // The frames around the moment are chosen on that same beat, so one beat always
         // shows one picture.
         val interpolating = targetFps > 0
-        val grid = if (interpolating && targetFps < refreshHz - 1f) 1_000_000_000L / targetFps else 0L
+        // The beat is used only when the screen's rate is a whole multiple of it (60 on 120 Hz):
+        // otherwise (60 or 120 on a 144 Hz screen) pictures would be held for 2, then 3, then 2
+        // refreshes, an uneven rhythm that makes motion wobble. Then every refresh gets its own
+        // picture at its exact moment instead.
+        val ratio = if (targetFps > 0) refreshHz / targetFps else 0f
+        val multiple = ratio >= 1.5f && kotlin.math.abs(ratio - kotlin.math.round(ratio)) < 0.04f
+        val grid = if (interpolating && multiple) 1_000_000_000L / targetFps else 0L
         val rq = if (grid > 0) Math.floorDiv(shown, grid) * grid else shown
         var ia = 0
         for (i in frames.indices) if (frames[i].time <= rq) ia = i
@@ -103,9 +109,10 @@ class FrameClock {
         if (b == null || !interpolating || !usable(b.id) || b.time <= a.time || rq < a.time) return Pick(a.id, -1, 0f)
 
         val linear = ((rq - a.time).toDouble() / (b.time - a.time)).coerceIn(0.0, 1.0).toFloat()
-        // Smoothness: how far a new frame moves from the nearest real frame.
-        val nearest = if (linear < 0.5f) 0f else 1f
-        val phase = nearest + (linear - nearest) * strength
+        // Smoothness below High keeps new pictures nearer the real frames, along a smooth curve
+        // (no sudden jump across the middle of a pair, which looked like wobbling in 1.0-1.7).
+        val curve = linear - (kotlin.math.sin(2.0 * Math.PI * linear) / (2.0 * Math.PI)).toFloat()
+        val phase = linear + (curve - linear) * (1f - strength).coerceIn(0f, 1f)
         return when {
             phase >= 0.985f -> Pick(b.id, -1, 0f)
             phase <= 0.015f -> Pick(a.id, -1, 0f)

@@ -61,12 +61,23 @@ class FrameClockTest {
 
     @Test
     fun film24To120OnA144HzScreen() {
+        // 144 isn't a multiple of 120: every refresh gets a picture, in even steps of 1/6 frame
+        // (no 1-then-2-refresh holds, which wobble).
         val picks = simulate(24.0, 144f, 120)
-        assertEquals(120.0, shownRate(picks), 3.0)
-        // Motion only moves forward, in even steps of 0.2 real frames (5 pictures per frame).
+        assertEquals(144.0, shownRate(picks), 4.0)
         val pos = positions(picks).zipWithNext().map { it.second - it.first }.filter { it > 1e-6 }
         assertTrue("never goes backwards", positions(picks).zipWithNext().all { it.second >= it.first - 1e-6 })
-        val evenSteps = pos.count { kotlin.math.abs(it - 0.2) < 0.06 }.toDouble() / pos.size
+        val evenSteps = pos.count { kotlin.math.abs(it - 1.0 / 6) < 0.05 }.toDouble() / pos.size
+        assertTrue("steps mostly even: $evenSteps", evenSteps > 0.9)
+    }
+
+    @Test
+    fun film24To60On120HzKeepsTheBeat() {
+        // 120 is a multiple of 60: each picture is held for exactly 2 refreshes, steps of 0.4.
+        val picks = simulate(24.0, 120f, 60)
+        assertEquals(60.0, shownRate(picks), 2.0)
+        val pos = positions(picks).zipWithNext().map { it.second - it.first }.filter { it > 1e-6 }
+        val evenSteps = pos.count { kotlin.math.abs(it - 0.4) < 0.06 }.toDouble() / pos.size
         assertTrue("steps mostly even: $evenSteps", evenSteps > 0.9)
     }
 
@@ -81,7 +92,7 @@ class FrameClockTest {
     fun video30To90On144Hz() {
         val picks = simulate(30.0, 144f, 90)
         val rate = shownRate(picks)
-        assertEquals("shown rate $rate", 90.0, rate, 3.0)
+        assertEquals("shown rate $rate", 144.0, rate, 4.0)
     }
 
     @Test
@@ -89,8 +100,13 @@ class FrameClockTest {
         val picks = simulate(24.0, 120f, 120, strength = 0.35f)
         val fractions = picks.filter { it.second.b >= 0 }.map { it.second.phase }
         assertTrue(fractions.isNotEmpty())
-        // Phases are pulled toward 0 or 1: nothing in the middle third.
-        assertTrue(fractions.all { it < 0.18f || it > 0.82f })
+        // Pulled toward the real frames on average...
+        val near = fractions.map { minOf(it, 1f - it) }.average()
+        assertTrue("average distance $near", near < 0.25)   // linear (High) gives 0.3
+        // ...but along a smooth curve: no step jumps across the middle of a pair.
+        val steps = positions(picks).zipWithNext().map { it.second - it.first }
+        assertTrue("never backwards", steps.all { it >= -1e-6 })
+        assertTrue("largest step ${steps.max()}", steps.max() < 0.36)
     }
 
     @Test

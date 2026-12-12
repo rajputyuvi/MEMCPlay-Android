@@ -66,7 +66,7 @@ class PlayerController(
     override var volumeBoost by mutableIntStateOf(100); private set
     override var aspect by mutableStateOf(AspectMode.FIT); private set
     override var memcTarget by mutableStateOf(MemcTarget.ORIGINAL); private set
-    override var memcSmoothness by mutableStateOf(MemcSmoothness.LOW); private set
+    override var memcSmoothness by mutableStateOf(MemcSmoothness.HIGH); private set
     override var memcStatus by mutableStateOf<MemcStatus?>(null); private set
     /** Fast or AI (RIFE) engine; one choice for all videos. */
     override var memcEngine by mutableStateOf(MemcEngine.from(prefs.getInt(PREF_ENGINE, 0))); private set

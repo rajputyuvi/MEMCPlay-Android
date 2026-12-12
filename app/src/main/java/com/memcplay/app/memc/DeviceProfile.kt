@@ -73,8 +73,10 @@ object DeviceProfile {
                 it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
             }
             // The lowest rate that is a whole multiple of (or at least) the wanted fps.
-            val best = modes.filter { it.refreshRate + 0.5f >= fps }
-                .minByOrNull { it.refreshRate } ?: modes.maxByOrNull { it.refreshRate }
+            val fits = modes.filter { it.refreshRate + 0.5f >= fps }
+            val multiple = fits.filter { m -> (m.refreshRate / fps).let { kotlin.math.abs(it - kotlin.math.round(it)) < 0.04f } }
+            val best = multiple.minByOrNull { it.refreshRate } ?: fits.minByOrNull { it.refreshRate }
+                ?: modes.maxByOrNull { it.refreshRate }
             if (best != null) {
                 attrs.preferredDisplayModeId = best.modeId
                 attrs.preferredRefreshRate = best.refreshRate
