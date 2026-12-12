@@ -54,10 +54,12 @@ int GridSampleVk::forward(const std::vector<Mat>& bottom_blobs, std::vector<Mat>
     if (top.empty()) return -100;
     const float* gxs = grid.channel(0);
     const float* gys = grid.channel(1);
-    for (int q = 0; q < c; q++) {
+    #pragma omp parallel for num_threads(opt.num_threads)
+    for (int qr = 0; qr < c * outh; qr++) {
+        const int q = qr / outh, row = qr % outh;
         const Mat im = image.channel(q);
         float* o = top.channel(q);
-        for (int i = 0; i < outw * outh; i++) {
+        for (int i = row * outw; i < (row + 1) * outw; i++) {
             float sx = std::clamp((gxs[i] + 1.f) * 0.5f * (w - 1), 0.f, float(w - 1));
             float sy = std::clamp((gys[i] + 1.f) * 0.5f * (h - 1), 0.f, float(h - 1));
             int x0 = (int)std::floor(sx), y0 = (int)std::floor(sy);

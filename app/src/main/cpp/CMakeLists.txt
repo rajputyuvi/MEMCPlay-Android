@@ -19,7 +19,7 @@ add_custom_target(memcrife_shaders DEPENDS ${SHADER_COMP_HEADER})
 add_library(memcrife SHARED rife_jni.cpp gridsample_vk.cpp)
 add_dependencies(memcrife memcrife_shaders)
 target_include_directories(memcrife PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_options(memcrife PRIVATE -O2 -fvisibility=hidden)
+target_compile_options(memcrife PRIVATE -O2 -fvisibility=hidden -fopenmp)
 target_link_libraries(memcrife ncnn android log)
 # 16 KB page alignment (required for new Play Store apps on Android 15+).
 target_link_options(memcrife PRIVATE "-Wl,-z,max-page-size=16384")

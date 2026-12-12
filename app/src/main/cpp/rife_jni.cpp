@@ -15,8 +15,10 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <algorithm>
 #include "net.h"
 #include "gpu.h"
+#include "cpu.h"
 #include "layer_type.h"
 #include "gridsample_vk.h"
 
@@ -105,7 +107,9 @@ Java_com_memcplay_app_memc_RifeEngine_nativeInit(JNIEnv* env, jclass, jobject as
 
     g_net = new ncnn::Net();
     ncnn::Option& opt = g_net->opt;
-    opt.num_threads = 2;
+    // CPU: the fast ("big") cores only, leaving the GPU free to draw the picture.
+    ncnn::set_cpu_powersave(g_gpu ? 0 : 2);
+    opt.num_threads = g_gpu ? 2 : std::max(1, ncnn::get_physical_big_cpu_count());
     opt.use_vulkan_compute = g_gpu;
     opt.use_fp16_packed = true;
     opt.use_fp16_storage = true;
@@ -131,7 +135,7 @@ Java_com_memcplay_app_memc_RifeEngine_nativeInit(JNIEnv* env, jclass, jobject as
         }
     }
     std::string device = g_gpu ? std::string(ncnn::get_gpu_info(ncnn::get_default_gpu_index()).device_name()) : std::string("CPU");
-    LOGI("RIFE %s ready on %s", name.c_str(), device.c_str());
+    LOGI("RIFE %s ready on %s (%d threads)", name.c_str(), device.c_str(), opt.num_threads);
     return env->NewStringUTF(device.c_str());
 }
 

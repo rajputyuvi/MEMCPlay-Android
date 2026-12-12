@@ -92,7 +92,7 @@ fun SettingsScreen(onClose: () -> Unit) {
                     selected = chosen == null) { chosen = null; RifeModel.choose(context, null) }
                 RifeModel.entries.reversed().forEach { m ->
                     val ms = results[m]
-                    ChoiceRow("${m.label} (${m.kind})", if (ms != null) "${ms.toInt()} ms per frame pair on this device" else "Not tested yet",
+                    ChoiceRow("${m.label} (${m.kind})", if (ms != null) "${ms.toInt()} ms per frame pair on this device (${if (m.runOnGpu(context)) "GPU" else "CPU"})" else "Not tested yet",
                         selected = chosen == m) { chosen = m; RifeModel.choose(context, m) }
                 }
             }
@@ -113,8 +113,13 @@ fun SettingsScreen(onClose: () -> Unit) {
                             val newFailed = mutableSetOf<RifeModel>()
                             for (m in RifeModel.entries) {
                                 testing = m
-                                val ms = withContext(Dispatchers.IO) { engineForTest.measure(m) }
-                                m.saveMillis(context, ms)
+                                // Timed on the GPU and on the CPU's fast cores; playback uses the faster one.
+                                val gpuMs = withContext(Dispatchers.IO) { engineForTest.measure(m, gpu = true) }
+                                m.saveMillis(context, true, gpuMs)
+                                if (gpuMs != null) results = results + (m to gpuMs)
+                                val cpuMs = withContext(Dispatchers.IO) { engineForTest.measure(m, gpu = false) }
+                                m.saveMillis(context, false, cpuMs)
+                                val ms = m.savedMillis(context)
                                 if (ms == null) newFailed += m
                                 results = results + (m to ms)
                             }
@@ -146,7 +151,11 @@ fun SettingsScreen(onClose: () -> Unit) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("${m.label} (${m.kind})", color = Color.White)
-                                device?.let { Text(it, fontSize = 12.sp, color = Palette.textSecondary) }
+                                val g = m.savedMillis(context, true)
+                                val c = m.savedMillis(context, false)
+                                val detail = listOfNotNull(g?.let { "GPU ${it.toInt()} ms" }, c?.let { "CPU ${it.toInt()} ms" })
+                                    .joinToString(" · ").ifEmpty { device ?: "" }
+                                if (testing != m && detail.isNotEmpty()) Text(detail, fontSize = 12.sp, color = Palette.textSecondary)
                             }
                             when {
                                 testing == m -> Text("…", color = Palette.textSecondary)
@@ -164,7 +173,8 @@ fun SettingsScreen(onClose: () -> Unit) {
                 }
             }
             Footer(
-                "Each size is timed on this device's GPU. RIFE runs once per pair of real frames whatever the MEMC rate " +
+                "Each size is timed on this device's GPU and on its fast CPU cores; playback uses whichever is faster. " +
+                    "Every size gives a full-size picture (up to 1080p): the size is only how finely RIFE maps the motion. RIFE runs once per pair of real frames whatever the MEMC rate " +
                     "(60, 90, 120 or 144 fps), so the time only has to fit the gap between the video's own frames. " +
                     "Green (28 ms or less) keeps up with film (24 fps) and 30 fps videos; orange (35 ms or less) keeps up " +
                     "with film; red means RIFE makes part of the frames and the Fast engine the rest. During playback " +

@@ -125,8 +125,8 @@ class ScreenshotTest {
     @Test
     fun settings() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
-        com.memcplay.app.memc.RifeModel.FAST.saveMillis(ctx, 24f)
-        com.memcplay.app.memc.RifeModel.BEST.saveMillis(ctx, 52f)
+        com.memcplay.app.memc.RifeModel.FAST.saveMillis(ctx, true, 24f)
+        com.memcplay.app.memc.RifeModel.BEST.saveMillis(ctx, true, 52f)
         ctx.getSharedPreferences("memc", android.content.Context.MODE_PRIVATE).edit()
             .putInt("engine", 1).putString("rifeDevice", "Adreno (TM) 650").apply()
         compose.setContent { MemcTheme { com.memcplay.app.ui.SettingsScreen(onClose = {}) } }

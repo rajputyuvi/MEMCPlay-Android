@@ -17,19 +17,31 @@ enum class RifeModel(val fileName: String, val width: Int, val height: Int, val 
     BEST("rife425_768x384", 768, 384, "768×384", "sharp"),
     HD("rife425_896x512", 896, 512, "896×512", "HD, as iPhone");
 
-    /** Speed-test result for this size on this device (ms per frame pair), or null. */
-    fun savedMillis(context: Context): Float? {
+    /** Speed-test result for this size on this device (ms per frame pair, faster of GPU and CPU), or null. */
+    fun savedMillis(context: Context): Float? =
+        listOfNotNull(savedMillis(context, true), savedMillis(context, false)).minOrNull()
+
+    /** Speed-test result on the GPU ([gpu] true) or on the CPU's fast cores. */
+    fun savedMillis(context: Context, gpu: Boolean): Float? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return if (prefs.contains(key)) prefs.getFloat(key, 0f) else null
+        val k = key(gpu)
+        return if (prefs.contains(k)) prefs.getFloat(k, 0f) else null
     }
 
-    fun saveMillis(context: Context, ms: Float?) {
+    fun saveMillis(context: Context, gpu: Boolean, ms: Float?) {
         val edit = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-        if (ms == null) edit.remove(key) else edit.putFloat(key, ms)
+        if (ms == null) edit.remove(key(gpu)) else edit.putFloat(key(gpu), ms)
         edit.apply()
     }
 
-    private val key get() = "rifeMs.$fileName"
+    /** Where to run this size: the CPU only when the speed test found it faster than the GPU. */
+    fun runOnGpu(context: Context): Boolean {
+        val cpu = savedMillis(context, false) ?: return true
+        val gpu = savedMillis(context, true) ?: return false
+        return gpu <= cpu
+    }
+
+    private fun key(gpu: Boolean) = if (gpu) "rifeMs.$fileName" else "rifeMsCpu.$fileName"
 
     companion object {
         const val PREFS = "memc"
@@ -92,16 +104,20 @@ class RifeEngine(private val assets: AssetManager) {
     @Volatile private var busy = false
     private val outputs = ArrayDeque<FloatBuffer>()
 
-    /** Loads [m] (with warm-up runs). [onReady] runs on the RIFE thread. */
-    fun load(m: RifeModel, onReady: (Boolean) -> Unit) {
+    /** True when the loaded size runs on the GPU. */
+    @Volatile var onGpu = true; private set
+
+    /** Loads [m] (with warm-up runs) on the GPU or the CPU. [onReady] runs on the RIFE thread. */
+    fun load(m: RifeModel, gpu: Boolean = true, onReady: (Boolean) -> Unit) {
         busy = true
         ready = false
         model = m
         handler.post {
             val name = runCatching {
                 loadLibrary()
-                nativeInit(assets, m.fileName, m.width, m.height, true)
+                nativeInit(assets, m.fileName, m.width, m.height, gpu)
             }.onFailure { Log.w(TAG, "RIFE unavailable", it) }.getOrNull()
+            onGpu = name != null && runCatching { nativeUsesGpu() }.getOrDefault(false)
             ready = name != null
             failed = name == null
             device = name ?: ""
@@ -134,14 +150,15 @@ class RifeEngine(private val assets: AssetManager) {
      * Speed test for one size: loads it, then times [runs] passes on still frames.
      * Returns the median ms, or null if it couldn't run. Blocks; call on a background thread.
      */
-    fun measure(m: RifeModel, runs: Int = 6): Float? {
+    fun measure(m: RifeModel, gpu: Boolean = true, runs: Int = 6): Float? {
         val result = arrayOfNulls<Float>(1)
         val done = java.util.concurrent.CountDownLatch(1)
         handler.post {
             try {
                 loadLibrary()
-                val name = nativeInit(assets, m.fileName, m.width, m.height, true)
+                val name = nativeInit(assets, m.fileName, m.width, m.height, gpu)
                 if (name == null) return@post
+                if (gpu != nativeUsesGpu()) return@post   // asked for the GPU but there is none
                 device = name
                 val a = ByteBuffer.allocateDirect(m.width * m.height * 4).order(ByteOrder.nativeOrder())
                 val b = ByteBuffer.allocateDirect(m.width * m.height * 4).order(ByteOrder.nativeOrder())

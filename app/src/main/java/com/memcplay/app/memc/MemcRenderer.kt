@@ -634,7 +634,7 @@ class MemcRenderer(private val callbacks: Callbacks, context: android.content.Co
         val engine = rife ?: return
         if (!force && engine.model == m && !engine.failed) return   // already loaded, or loading
         rifePending = -1
-        engine.load(m) { ok ->
+        engine.load(m, m.runOnGpu(appContext)) { ok ->
             handler.post {
                 if (!ok) {
                     // Often just a busy moment (e.g. right after Picture-in-Picture): try again in
@@ -650,7 +650,7 @@ class MemcRenderer(private val callbacks: Callbacks, context: android.content.Co
                     }
                 } else {
                     rifeLoadFailures = 0
-                    Log.i(TAG, "RIFE ${m.label} on ${engine.device}")
+                    Log.i(TAG, "RIFE ${m.label} on ${engine.device} (${if (engine.onGpu) "GPU" else "CPU"})")
                 }
                 rifeLoadedAt = System.nanoTime()
                 rifeFrames = 0; fastFrames = 0; shareWindowStart = System.nanoTime()
