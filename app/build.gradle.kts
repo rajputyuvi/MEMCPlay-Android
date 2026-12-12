@@ -1,0 +1,92 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "com.memcplay.app"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.memcplay.app"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "1.0"
+    }
+
+    // Release builds are signed with a Play Store key from GitHub secrets when one is set up
+    // (see README); otherwise with app/sideload.keystore. That key is not secret (its password
+    // is "android"): it only keeps every sideloaded build signed the same, so updates install
+    // over the old app and the library is kept.
+    signingConfigs {
+        create("release") {
+            val path = System.getenv("MEMC_KEYSTORE")
+            if (path != null && file(path).exists()) {
+                storeFile = file(path)
+                storePassword = System.getenv("MEMC_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("MEMC_KEY_ALIAS")
+                keyPassword = System.getenv("MEMC_KEY_PASSWORD")
+            } else {
+                storeFile = file("sideload.keystore")
+                storePassword = "android"
+                keyAlias = "sideload"
+                keyPassword = "android"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    // One APK per chip type keeps the download small (VLC is large).
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures {
+        compose = true
+    }
+    packaging {
+        // Compressed native libraries: a much smaller APK to download and install.
+        jniLibs { useLegacyPackaging = true }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2025.12.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.activity:activity-compose:1.12.4")
+    implementation("androidx.core:core-ktx:1.17.0")
+    // VLC brings an old Fragment library; the file pickers need 1.3 or newer.
+    implementation("androidx.fragment:fragment-ktx:1.8.9")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // Plays every format (MKV, AVI, WebM, HLS…), subtitles and audio tracks.
+    implementation("org.videolan.android:libvlc-all:3.7.8")
+
+    testImplementation("junit:junit:4.13.2")
+}

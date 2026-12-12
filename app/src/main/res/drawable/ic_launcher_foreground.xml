@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Rounded play triangle, slightly right of centre like the iPhone icon -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M44,36.5C44,34.6 46.1,33.4 47.7,34.4L72.3,51.9C73.8,52.9 73.8,55.1 72.3,56.1L47.7,73.6C46.1,74.6 44,73.4 44,71.5Z" />
+</vector>
