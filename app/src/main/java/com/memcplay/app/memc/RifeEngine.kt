@@ -12,9 +12,10 @@ import java.nio.FloatBuffer
 import kotlin.math.roundToInt
 
 /** RIFE v4.25 lite sizes shipped with the app (frames are stretched to the size; motion is scaled back). */
-enum class RifeModel(val fileName: String, val width: Int, val height: Int, val label: String) {
-    FAST("rife425_512x256", 512, 256, "512×256"),
-    BEST("rife425_768x384", 768, 384, "768×384");
+enum class RifeModel(val fileName: String, val width: Int, val height: Int, val label: String, val kind: String) {
+    FAST("rife425_512x256", 512, 256, "512×256", "fast"),
+    BEST("rife425_768x384", 768, 384, "768×384", "sharp"),
+    HD("rife425_896x512", 896, 512, "896×512", "HD, as iPhone");
 
     /** Speed-test result for this size on this device (ms per frame pair), or null. */
     fun savedMillis(context: Context): Float? {
@@ -40,9 +41,22 @@ enum class RifeModel(val fileName: String, val width: Int, val height: Int, val 
          * target rate). Untested or nothing fits: the fast size.
          */
         fun startFor(context: Context, sourceFps: Double): RifeModel {
+            chosen(context)?.let { return it }
             val budget = 0.85 * 1000.0 / sourceFps.coerceAtLeast(1.0)
             return entries.reversed().firstOrNull { m -> m.savedMillis(context)?.let { it <= budget } == true } ?: FAST
         }
+
+        /** The size picked in Settings, or null for Auto. */
+        fun chosen(context: Context): RifeModel? {
+            val name = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(SIZE_KEY, null)
+            return entries.firstOrNull { it.fileName == name }
+        }
+
+        fun choose(context: Context, model: RifeModel?) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(SIZE_KEY, model?.fileName).apply()
+        }
+
+        private const val SIZE_KEY = "rifeSize"
 
         /** Colour band for a speed-test time (same idea as the iPhone app's test). */
         fun band(ms: Float): Band = when {

@@ -5,7 +5,8 @@
 // the motion for the moment halfway between them (4 channels: offset into frame 0 x/y, into
 // frame 1 x/y, in pixels of that size) and the blend mask (weight of frame 0). The app applies
 // them to the full-size frames on the GPU (MemcShaders.RIFE_INTERP), so the picture stays sharp.
-// Every layer is a standard ncnn layer (GridSample for the warps), so no custom code is needed.
+// Every layer is a standard ncnn layer except GridSample (the warps), which ncnn runs only on the
+// CPU; GridSampleVk (gridsample_vk.cpp) replaces it with a GPU version.
 #include <jni.h>
 #include <android/asset_manager_jni.h>
 #include <android/log.h>
@@ -16,12 +17,16 @@
 #include <string>
 #include "net.h"
 #include "gpu.h"
+#include "layer_type.h"
+#include "gridsample_vk.h"
 
 #define TAG "RIFE"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
 
 namespace {
+
+DEFINE_LAYER_CREATOR(GridSampleVk)
 
 ncnn::Net* g_net = nullptr;
 bool g_gpu = false;
@@ -107,6 +112,7 @@ Java_com_memcplay_app_memc_RifeEngine_nativeInit(JNIEnv* env, jclass, jobject as
     opt.use_fp16_arithmetic = true;
     opt.use_packing_layout = true;
     if (g_gpu) g_net->set_vulkan_device(ncnn::get_default_gpu_index());
+    g_net->register_custom_layer(ncnn::LayerType::GridSample, GridSampleVk_layer_creator);
     std::string param = "rife/" + name + ".param", bin = "rife/" + name + ".bin";
     if (g_net->load_param(mgr, param.c_str()) != 0 || g_net->load_model(mgr, bin.c_str()) != 0) {
         LOGW("model %s failed to load", name.c_str());

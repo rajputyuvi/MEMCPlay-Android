@@ -58,8 +58,14 @@ The MEMC panel (and Settings) has an **Engine** choice: **Fast** (the motion mat
   on the GPU with Vulkan, on its own thread (`app/src/main/cpp/rife_jni.cpp`). The network is
   the iPhone app's (`tools/rife/rife_net.py`, incl. the lighter "IFNetFast" warps), converted with
   `tools/rife/convert_rife_ncnn.py`; every layer is a standard ncnn layer.
-- **Two sizes:** 512×256 (fast) and 768×384 (best). Frames are **stretched** to the model's
-  size; letterboxing them (black bars) tested much worse on fast pans (27.6 vs 37.7 dB).
+- **Three sizes:** 512×256 (fast), 768×384 (sharp) and 896×512 (HD, the iPhone app's setting).
+  Settings → RIFE size: Auto (largest the speed test says keeps up; steps down if behind) or a
+  fixed size. Frames are **stretched** to the model's size; letterboxing them (black bars)
+  tested much worse on fast pans (27.6 vs 37.7 dB).
+- **GridSample on the GPU:** the model's 16 warps use `GridSample`, which ncnn only runs on the
+  CPU, so each warp went GPU → CPU → GPU (177 ms per pair on a Snapdragon 870 in 1.4).
+  `cpp/gridsample_vk.cpp` + `gridsample.comp` replace it with a GPU version (same output as
+  PyTorch: 39.59 dB on the test pair, motion within 0.17 px).
 - RIFE only works out the **motion and blend mask**; they're applied to the **full-size frames**
   on the GPU (`RIFE_INTERP`), so the picture stays sharp (two steps, like the iPhone's 1080p HD).
 - **One RIFE run per pair of real frames** covers every in-between frame (60–144 fps): the

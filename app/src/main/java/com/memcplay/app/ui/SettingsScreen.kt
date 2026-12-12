@@ -84,6 +84,25 @@ fun SettingsScreen(onClose: () -> Unit) {
             )
             // endregion
 
+            // region Size
+            SectionHeader("RIFE SIZE")
+            var chosen by remember { mutableStateOf(RifeModel.chosen(context)) }
+            Card {
+                ChoiceRow("Auto (recommended)", "Largest size the speed test says keeps up; smaller if it falls behind",
+                    selected = chosen == null) { chosen = null; RifeModel.choose(context, null) }
+                RifeModel.entries.reversed().forEach { m ->
+                    val ms = results[m]
+                    ChoiceRow("${m.label} (${m.kind})", if (ms != null) "${ms.toInt()} ms per frame pair on this device" else "Not tested yet",
+                        selected = chosen == m) { chosen = m; RifeModel.choose(context, m) }
+                }
+            }
+            Footer(
+                "RIFE works out the motion at this size; the picture itself is always rebuilt at full size (up to " +
+                    "1080p). 896×512 is the iPhone app's HD setting. A fixed size is used even if this device is too " +
+                    "slow for it: the Fast engine then makes the frames RIFE misses.",
+            )
+            // endregion
+
             // region Speed test
             SectionHeader("RIFE SPEED")
             Card {
@@ -126,7 +145,7 @@ fun SettingsScreen(onClose: () -> Unit) {
                         val ms = results[m]
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(m.label + if (m == RifeModel.BEST) " (best quality)" else " (fast)", color = Color.White)
+                                Text("${m.label} (${m.kind})", color = Color.White)
                                 device?.let { Text(it, fontSize = 12.sp, color = Palette.textSecondary) }
                             }
                             when {

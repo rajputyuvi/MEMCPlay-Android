@@ -684,9 +684,12 @@ class MemcRenderer(private val callbacks: Callbacks, context: android.content.Co
             }
         }
         if (inBackground || System.nanoTime() - rifeLoadedAt < 3_000_000_000L) return
-        if (share in 0 until 67 && engine.model == RifeModel.BEST) {
-            Log.i(TAG, "RIFE ${RifeModel.BEST.label} behind (AI $share%): using ${RifeModel.FAST.label}")
-            loadRife(RifeModel.FAST)
+        // A size picked in Settings stays (the fast engine fills what RIFE misses); Auto steps down.
+        val current = engine.model ?: return
+        if (RifeModel.chosen(appContext) == null && share in 0 until 67 && current != RifeModel.FAST) {
+            val smaller = RifeModel.entries[current.ordinal - 1]
+            Log.i(TAG, "RIFE ${current.label} behind (AI $share%): using ${smaller.label}")
+            loadRife(smaller)
         }
     }
 
