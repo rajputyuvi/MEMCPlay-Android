@@ -269,8 +269,11 @@ class PlayerController(
 
     /** VLC's own delays: the MEMC picture runs a little late, so sound and subtitles wait too. */
     private fun applyDelays() {
-        val ai = memcEngine == MemcEngine.AI && memcStatus?.aiUnavailable != true
-        val memcDelayUs = if (memcActive) FrameClock.delayFor(ai) / 1000 else 0L
+        val status = memcStatus
+        val ai = memcEngine == MemcEngine.AI && status?.aiUnavailable != true
+        // The renderer reports its current delay (the AI engine can lengthen it on slow GPUs).
+        val delayNs = status?.delayMs?.takeIf { it > 0 }?.let { it * 1_000_000L } ?: FrameClock.delayFor(ai)
+        val memcDelayUs = if (memcActive) delayNs / 1000 else 0L
         player.setAudioDelay(memcDelayUs)
         player.setSpuDelay(memcDelayUs + (subtitleDelay * 1_000_000).toLong())
     }
@@ -391,7 +394,8 @@ class PlayerController(
 
             override fun onStatus(status: MemcStatus) {
                 if (released || !memcActive) return
-                val delayChanged = status.aiUnavailable != (memcStatus?.aiUnavailable == true)
+                val delayChanged = status.aiUnavailable != (memcStatus?.aiUnavailable == true) ||
+                    (status.delayMs > 0 && status.delayMs != memcStatus?.delayMs)
                 memcStatus = status
                 if (delayChanged) applyDelays()
                 when (status.state) {

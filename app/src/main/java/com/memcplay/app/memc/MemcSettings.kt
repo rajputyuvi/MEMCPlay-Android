@@ -55,8 +55,10 @@ data class MemcStatus(
     val aiWidth: Int = 0,
     val aiHeight: Int = 0,
     val aiMillis: Int = 0,
-    /** AI engine couldn't start on this device (the fast engine is used). */
+    /** AI engine couldn't start, or failed, on this device (the fast engine is used). */
     val aiUnavailable: Boolean = false,
+    /** How far the picture runs behind the decoder, in ms (sound and subtitles follow). */
+    val delayMs: Int = 0,
 ) {
     enum class State { STARTING, RUNNING, ALREADY_SMOOTH, PAUSED_HEAT, UNSUPPORTED, NO_FRAMES }
 
@@ -65,7 +67,8 @@ data class MemcStatus(
             State.STARTING -> "MEMC starting…"
             State.RUNNING -> "MEMC ${fmt(sourceFps)} → $outputFps fps" + when {
                 aiUnavailable -> " · AI unavailable, using Fast"
-                aiShare >= 0 -> " · AI $aiShare%"
+                aiShare >= 0 && aiMillis > 0 -> " · AI $aiShare% · $aiMillis ms"
+                aiShare >= 0 -> " · AI starting…"
                 else -> ""
             }
             State.ALREADY_SMOOTH -> "MEMC: video is already ${fmt(sourceFps)} fps"

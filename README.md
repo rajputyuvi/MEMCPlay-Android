@@ -65,8 +65,8 @@ The AI engine works like SVP's RIFE mode, adapted for a phone or tablet GPU:
 - **One RIFE run per pair of real frames** covers every in-between frame (for 60, 120 or
   144 fps), because the motion is scaled for each moment and the mask reweighted toward the nearer
   frame. That scored better than running RIFE again for each moment.
-- **Never stutters:** the picture runs 160 ms behind the decoder to give RIFE time, with sound
-  and subtitles delayed to match. Any in-between frame RIFE hasn't finished is made by the fast
+- **Never stutters:** the picture runs 160 ms behind the decoder to give RIFE time (more, up to
+  400 ms, on slower GPUs where RIFE needs longer), with sound and subtitles delayed to match. Any in-between frame RIFE hasn't finished is made by the fast
   engine instead. The status line shows the share, e.g. "MEMC 24 → 60 fps · AI 85%".
 - **Adapts to the device:** RIFE's working size goes down (to 256 px) when it can't finish a pair
   within ~70% of a frame's time, and up (to 640 px) when there's room.
@@ -82,7 +82,9 @@ The AI engine works like SVP's RIFE mode, adapted for a phone or tablet GPU:
 - `python3 tools/check_shaders_es.py` compiles every shader with a real OpenGL ES 3.0 compiler.
 - `./gradlew testDebugUnitTest` tests the frame timing (even pacing, no early frames,
   pause/seek).
-- `tools/rife/` has the PC tools used to measure RIFE: `rife_test.cpp` runs the model with ncnn on
+- `tools/rife/vk_test.cpp` runs the app's exact RIFE code path on desktop Vulkan (Mesa lavapipe),
+  so GPU-path problems can be found without a phone.
+- `tools/rife/` also has the PC tools used to measure RIFE: `rife_test.cpp` runs the model with ncnn on
   the CPU, and `rife_eval.py` compares RIFE (full size, small copy, motion on full frames) with
   the fast engine.
 

@@ -11,6 +11,7 @@
 #include "net.h"
 #include "gpu.h"
 #include "layer.h"
+#include "rife_ops.h"
 
 #define TAG "RIFE"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -18,15 +19,10 @@
 
 namespace {
 
-// The model's last two layers ("rife.Warp") build RIFE's own picture. MEMC Play only reads the
-// motion and mask, which come before them, so these layers never run; they only need to exist
-// for the model to load.
-class WarpUnused : public ncnn::Layer {
-public:
-    WarpUnused() { one_blob_only = false; }
-    int forward(const std::vector<ncnn::Mat>&, std::vector<ncnn::Mat>&, const ncnn::Option&) const override { return -1; }
-};
-DEFINE_LAYER_CREATOR(WarpUnused)
+// RIFE's "rife.Warp" layer (from rife-ncnn-vulkan, warp.cpp) moves images by the motion found so
+// far between the network's stages, on the GPU. (Version 1.1 had an empty stand-in here, assuming
+// it only ran at the very end; it runs at every stage, so every run failed: "AI 0%".)
+DEFINE_LAYER_CREATOR(Warp)
 
 ncnn::Net* g_net = nullptr;
 bool g_gpu = false;
@@ -61,7 +57,7 @@ Java_com_memcplay_app_memc_RifeEngine_nativeInit(JNIEnv* env, jclass, jobject as
     opt.use_fp16_arithmetic = true;
     opt.use_packing_layout = true;
     if (g_gpu) g_net->set_vulkan_device(ncnn::get_default_gpu_index());
-    g_net->register_custom_layer("rife.Warp", WarpUnused_layer_creator);
+    g_net->register_custom_layer("rife.Warp", Warp_layer_creator);
 
     if (g_net->load_param(mgr, "rife-v4.6/flownet.param") != 0 || g_net->load_model(mgr, "rife-v4.6/flownet.bin") != 0) {
         LOGW("model failed to load");
@@ -85,7 +81,7 @@ Java_com_memcplay_app_memc_RifeEngine_nativeFlow(JNIEnv* env, jclass, jobject rg
     auto* p0 = static_cast<const unsigned char*>(env->GetDirectBufferAddress(rgba0));
     auto* p1 = static_cast<const unsigned char*>(env->GetDirectBufferAddress(rgba1));
     auto* dst = static_cast<float*>(env->GetDirectBufferAddress(out));
-    if (!p0 || !p1 || !dst) return -1.f;
+    if (!p0 || !p1 || !dst) return -2.f;
     auto start = std::chrono::steady_clock::now();
 
     const int wp = (w + 31) / 32 * 32;
@@ -107,7 +103,9 @@ Java_com_memcplay_app_memc_RifeEngine_nativeFlow(JNIEnv* env, jclass, jobject rg
         ex.input("in0", pad0);
         ex.input("in1", pad1);
         ex.input("in2", timestep);
-        if (ex.extract("327", flow) != 0 || ex.extract("332", mask) != 0) return -1.f;
+        int r = ex.extract("327", flow);
+        if (r == 0) r = ex.extract("332", mask);
+        if (r != 0) { LOGW("extract failed: %d", r); return -3.f; }
     }
     // Plain fp32, one value per element.
     ncnn::Mat flow1 = flow, mask1 = mask;
@@ -118,7 +116,7 @@ Java_com_memcplay_app_memc_RifeEngine_nativeFlow(JNIEnv* env, jclass, jobject rg
     if (mask1.elemsize == 2) { ncnn::Mat f32; ncnn::cast_float16_to_float32(mask1, f32); mask1 = f32; }
     if (flow1.elemsize != 4 || mask1.elemsize != 4 || flow1.c < 4 || flow1.w < w || flow1.h < h) {
         LOGW("unexpected output %dx%dx%d elemsize %zu", flow1.w, flow1.h, flow1.c, flow1.elemsize);
-        return -1.f;
+        return -4.f;
     }
 
     // Interleave flow (cropped to w x h) for a 4-channel texture, then the mask.

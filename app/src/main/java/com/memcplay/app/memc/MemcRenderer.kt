@@ -226,10 +226,22 @@ class MemcRenderer(private val callbacks: Callbacks, private val assets: android
         lastStatus = null
         lastDrawKey = ""
         aiShare = -1
+        aiDelayNs = FrameClock.AI_DISPLAY_DELAY_NS
+        rifeLatencyCount = 0
         if (ai) ensureRife() else frames.forEach { it.rifeReady = false }
     }
 
-    private val delayNs: Long get() = FrameClock.delayFor(aiEngine && !aiUnavailable)
+    /**
+     * AI picture delay: starts at 160 ms and grows (up to 400 ms) when RIFE needs longer on this
+     * device, so its results arrive before their frames are due.
+     */
+    @Volatile private var aiDelayNs = FrameClock.AI_DISPLAY_DELAY_NS
+    private val rifeLatencies = LongArray(10)
+    private var rifeLatencyCount = 0
+    private var rifeFailures = 0
+    private var lowerDelaySince = 0L
+
+    private val delayNs: Long get() = if (aiEngine && !aiUnavailable) aiDelayNs else FrameClock.DISPLAY_DELAY_NS
 
     fun setTarget(fps: Int) { targetFps = fps; handler.post { lastDrawKey = ""; lastStatus = null } }
     fun setStrength(value: Float) { strength = value; handler.post { lastDrawKey = "" } }
@@ -578,7 +590,7 @@ class MemcRenderer(private val callbacks: Callbacks, private val assets: android
 
     // region AI engine (RIFE)
 
-    private fun aiActive() = aiEngine && rife?.ready == true
+    private fun aiActive() = aiEngine && rife?.ready == true && !aiUnavailable
 
     private fun ensureRife() {
         if (rife != null) return
@@ -643,14 +655,28 @@ class MemcRenderer(private val callbacks: Callbacks, private val assets: android
         val ib = rifeInputs[b.slot] ?: return
         val (wa, ha) = rifeInputSize[a.slot].let { it[0] to it[1] }
         if (rifeInputSize[b.slot][0] != wa || rifeInputSize[b.slot][1] != ha) return
+        val shownFrom = b.time
         engine.submit(b.seq, ia.duplicate(), ib.duplicate(), wa, ha) { result ->
+            // Latency counts from the frame's arrival, even if RIFE is so slow it's already gone.
+            if (result != null) handler.post { noteRifeLatency(System.nanoTime() - shownFrom) }
             handler.post { onRifeResult(result) }
         }
     }
 
     private fun onRifeResult(result: RifeEngine.Result?) {
         val engine = rife ?: return
-        if (result == null) { submitRife(); return }
+        if (result == null) {
+            // Errors on every run: this device's driver can't run the model. Use the fast engine.
+            if (++rifeFailures >= 3) {
+                aiUnavailable = true
+                lastStatus = null
+                Log.w(TAG, "RIFE failed $rifeFailures times: using the fast engine")
+                return
+            }
+            submitRife()
+            return
+        }
+        rifeFailures = 0
         rifeMillis = result.millis
         val frame = frames.firstOrNull { it.seq == result.seq }
         if (frame != null && eglContext != EGL14.EGL_NO_CONTEXT &&
@@ -679,6 +705,37 @@ class MemcRenderer(private val callbacks: Callbacks, private val assets: android
         engine.recycle(result.data)
         adaptRifeSize(result.millis)
         submitRife()
+    }
+
+    /**
+     * A pair (a, b) is on screen from a.time + delay to b.time + delay, and RIFE's result for it
+     * exists from b.time + latency. To be used for the whole pair: delay ≥ latency + one frame.
+     * Grows straight away, shrinks only after 5 s of room; limited by the frames kept.
+     */
+    private fun noteRifeLatency(latency: Long) {
+        rifeLatencies[rifeLatencyCount % rifeLatencies.size] = latency
+        rifeLatencyCount++
+        val n = min(rifeLatencyCount, rifeLatencies.size)
+        if (n < 4) return
+        val p80 = rifeLatencies.copyOf(n).sortedArray()[(n * 8) / 10]
+        val step = 40_000_000L
+        val maxDelay = min(MAX_AI_DELAY_NS, (KEEP_FRAMES - 2) * clock.periodNs)
+        val wanted = ((p80 + clock.periodNs + 20_000_000L + step - 1) / step * step)
+            .coerceIn(FrameClock.AI_DISPLAY_DELAY_NS, max(FrameClock.AI_DISPLAY_DELAY_NS, maxDelay))
+        val now = System.nanoTime()
+        if (wanted > aiDelayNs) {
+            Log.i(TAG, "RIFE latency ${p80 / 1_000_000} ms: picture delay ${aiDelayNs / 1_000_000} → ${wanted / 1_000_000} ms")
+            aiDelayNs = wanted
+            lowerDelaySince = 0L
+            lastStatus = null
+        } else if (wanted < aiDelayNs - step) {
+            if (lowerDelaySince == 0L) lowerDelaySince = now
+            if (now - lowerDelaySince > 5_000_000_000L) {
+                aiDelayNs -= step
+                lowerDelaySince = 0L
+                lastStatus = null
+            }
+        } else lowerDelaySince = 0L
     }
 
     private fun floatTexture(w: Int, h: Int, internal: Int, format: Int): Int {
@@ -908,8 +965,8 @@ class MemcRenderer(private val callbacks: Callbacks, private val assets: android
                 val (rw, rh) = if (aiActive()) rifeSize() else (0 to 0)
                 MemcStatus(MemcStatus.State.RUNNING, roundFps(sourceFps()), min(targetFps, refreshHz.roundToInt()), procW, procH,
                     aiShare = if (aiActive()) aiShare.coerceAtLeast(0) else -1, aiWidth = rw, aiHeight = rh,
-                    aiMillis = if (aiActive()) (rifeMillis / 5).roundToInt() * 5 else 0,
-                    aiUnavailable = aiEngine && aiUnavailable)
+                    aiMillis = if (aiActive()) (rifeMillis / 10).roundToInt() * 10 else 0,
+                    aiUnavailable = aiEngine && aiUnavailable, delayMs = (delayNs / 1_000_000).toInt())
             }
         }
         if (status != lastStatus) {
@@ -953,7 +1010,8 @@ class MemcRenderer(private val callbacks: Callbacks, private val assets: android
         private const val SLOTS = KEEP_FRAMES + 2
         private const val FIELD_SLOTS = KEEP_FRAMES + 2
         /** Widths RIFE can work at (height follows the video's shape). */
-        private val RIFE_WIDTHS = intArrayOf(256, 320, 384, 448, 512, 640)
+        private val RIFE_WIDTHS = intArrayOf(192, 256, 320, 384, 448, 512, 640)
+        private const val MAX_AI_DELAY_NS = 400_000_000L
         private const val STATS_W = 16
         private const val STATS_H = 9
 
