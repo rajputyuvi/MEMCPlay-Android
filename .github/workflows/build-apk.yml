@@ -40,6 +40,14 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri > /dev/null
           python3 tools/check_shaders_es.py
 
+      # Pictures of the real screens with sample content (made by ScreenshotTest).
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MEMCPlay-screens
+          path: app/build/screens/*.png
+          if-no-files-found: warn
+
       - uses: actions/upload-artifact@v4
         with:
           name: MEMCPlay-android-apk

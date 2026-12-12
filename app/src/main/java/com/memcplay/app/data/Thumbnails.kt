@@ -26,6 +26,9 @@ object Thumbnails {
 
     fun cached(item: MediaItem): Bitmap? = memory.get(item.id)
 
+    /** Puts a ready picture in the memory cache (used by the screenshot tests). */
+    fun put(id: String, bitmap: Bitmap) { memory.put(id, bitmap) }
+
     suspend fun load(context: Context, item: MediaItem): Bitmap? {
         if (item.source != MediaItem.Source.FILE) return null
         memory.get(item.id)?.let { return it }

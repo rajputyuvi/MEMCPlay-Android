@@ -61,6 +61,10 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { it.systemProperty("roborazzi.test.record", "true") }
+    }
     packaging {
         // Compressed native libraries: a much smaller APK to download and install.
         jniLibs { useLegacyPackaging = true }
@@ -89,4 +93,10 @@ dependencies {
     implementation("org.videolan.android:libvlc-all:3.7.8")
 
     testImplementation("junit:junit:4.13.2")
+    // Screenshots of the real screens on a PC (Robolectric + Roborazzi); not part of the app.
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.81.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.81.0")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

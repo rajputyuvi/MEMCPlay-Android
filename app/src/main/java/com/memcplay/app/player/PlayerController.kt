@@ -43,29 +43,29 @@ class PlayerController(
     private val videoLayout: VLCVideoLayout,
     private val memcView: SurfaceView,
     private val subsView: SurfaceView,
-) {
+) : PlayerUi {
     data class Track(val id: Int, val name: String)
 
     // region State shown by the UI (main thread)
 
-    var isPlaying by mutableStateOf(false); private set
-    var isBuffering by mutableStateOf(true); private set
-    var currentTime by mutableStateOf(0.0); private set
-    var duration by mutableStateOf(0.0); private set
-    var rate by mutableFloatStateOf(1f); private set
-    var isHoldingSpeed by mutableStateOf(false); private set
-    var errorMessage by mutableStateOf<String?>(null)
-    var subtitleTracks by mutableStateOf<List<Track>>(emptyList()); private set
-    var audioTracks by mutableStateOf<List<Track>>(emptyList()); private set
-    var selectedSubtitle by mutableIntStateOf(-1); private set
-    var selectedAudio by mutableIntStateOf(-1); private set
-    var externalSubtitleName by mutableStateOf<String?>(null); private set
-    var subtitleDelay by mutableStateOf(0.0); private set
-    var volumeBoost by mutableIntStateOf(100); private set
-    var aspect by mutableStateOf(AspectMode.FIT); private set
-    var memcTarget by mutableStateOf(MemcTarget.ORIGINAL); private set
-    var memcSmoothness by mutableStateOf(MemcSmoothness.LOW); private set
-    var memcStatus by mutableStateOf<MemcStatus?>(null); private set
+    override var isPlaying by mutableStateOf(false); private set
+    override var isBuffering by mutableStateOf(true); private set
+    override var currentTime by mutableStateOf(0.0); private set
+    override var duration by mutableStateOf(0.0); private set
+    override var rate by mutableFloatStateOf(1f); private set
+    override var isHoldingSpeed by mutableStateOf(false); private set
+    override var errorMessage by mutableStateOf<String?>(null)
+    override var subtitleTracks by mutableStateOf<List<Track>>(emptyList()); private set
+    override var audioTracks by mutableStateOf<List<Track>>(emptyList()); private set
+    override var selectedSubtitle by mutableIntStateOf(-1); private set
+    override var selectedAudio by mutableIntStateOf(-1); private set
+    override var externalSubtitleName by mutableStateOf<String?>(null); private set
+    override var subtitleDelay by mutableStateOf(0.0); private set
+    override var volumeBoost by mutableIntStateOf(100); private set
+    override var aspect by mutableStateOf(AspectMode.FIT); private set
+    override var memcTarget by mutableStateOf(MemcTarget.ORIGINAL); private set
+    override var memcSmoothness by mutableStateOf(MemcSmoothness.LOW); private set
+    override var memcStatus by mutableStateOf<MemcStatus?>(null); private set
     /** True while VLC is drawing through the MEMC renderer. */
     var memcActive by mutableStateOf(false); private set
 
@@ -280,7 +280,7 @@ class PlayerController(
 
     // region Controls
 
-    fun togglePlay() {
+    override fun togglePlay() {
         if (player.isPlaying) player.pause()
         else {
             if (!player.hasMedia() || player.playerState == 6 /* Ended */) reopenAt(0.0) else player.play()
@@ -291,34 +291,34 @@ class PlayerController(
         open(seconds, memcActive, paused = false)
     }
 
-    fun seek(seconds: Double) {
+    override fun seek(seconds: Double) {
         val t = seconds.coerceIn(0.0, if (duration > 0) duration else Double.MAX_VALUE)
         if (player.playerState == 6) { reopenAt(t); return }
         player.setTime((t * 1000).toLong(), false)
         currentTime = t
     }
 
-    fun skip(by: Double) = seek(currentTime + by)
+    override fun skip(by: Double) = seek(currentTime + by)
 
-    fun changeRate(value: Float) {
+    override fun changeRate(value: Float) {
         rate = value
         player.rate = value
     }
 
-    fun beginHoldSpeed() {
+    override fun beginHoldSpeed() {
         if (!player.isPlaying) return
         rateBeforeHold = rate
         isHoldingSpeed = true
         player.rate = 2f
     }
 
-    fun endHoldSpeed() {
+    override fun endHoldSpeed() {
         if (!isHoldingSpeed) return
         isHoldingSpeed = false
         player.rate = rateBeforeHold
     }
 
-    fun changeAspect(mode: AspectMode) {
+    override fun changeAspect(mode: AspectMode) {
         aspect = mode
         player.setVideoScale(scaleFor(mode))
         renderer?.setAspect(mode)
@@ -330,12 +330,12 @@ class PlayerController(
         AspectMode.STRETCH -> MediaPlayer.ScaleType.SURFACE_FILL
     }
 
-    fun selectSubtitle(id: Int) {
+    override fun selectSubtitle(id: Int) {
         player.setSpuTrack(id)
         selectedSubtitle = player.spuTrack
     }
 
-    fun selectAudio(id: Int) {
+    override fun selectAudio(id: Int) {
         player.setAudioTrack(id)
         selectedAudio = player.audioTrack
     }
@@ -357,12 +357,12 @@ class PlayerController(
         player.addSlave(IMedia.Slave.Type.Subtitle, copy, true)
     }
 
-    fun adjustSubtitleDelay(by: Double) {
+    override fun adjustSubtitleDelay(by: Double) {
         subtitleDelay = ((subtitleDelay + by) * 10).let { Math.round(it) / 10.0 }
         applyDelays()
     }
 
-    fun changeVolumeBoost(percent: Int) {
+    override fun changeVolumeBoost(percent: Int) {
         volumeBoost = percent
         player.volume = percent
     }
@@ -416,7 +416,7 @@ class PlayerController(
 
     private var refreshHz = 60f
 
-    fun changeMemcTarget(target: MemcTarget) {
+    override fun changeMemcTarget(target: MemcTarget) {
         if (target == memcTarget) return
         val wasOff = memcTarget == MemcTarget.ORIGINAL
         memcTarget = target
@@ -435,7 +435,7 @@ class PlayerController(
         }
     }
 
-    fun changeMemcSmoothness(value: MemcSmoothness) {
+    override fun changeMemcSmoothness(value: MemcSmoothness) {
         memcSmoothness = value
         renderer?.setStrength(value.strength)
     }

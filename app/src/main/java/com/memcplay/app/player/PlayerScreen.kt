@@ -64,7 +64,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
 
-private enum class Panel { TRACKS, SPEED, MEMC }
+enum class Panel { TRACKS, SPEED, MEMC }
 
 private sealed class Hud {
     data class Brightness(val level: Float) : Hud()
@@ -78,7 +78,7 @@ private val speeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
 @Composable
 fun PlayerScreen(
-    controller: PlayerController,
+    controller: PlayerUi,
     title: String,
     subtitleFallback: String,
     inPip: Boolean,
@@ -89,12 +89,13 @@ fun PlayerScreen(
     maxRefresh: Float,
     onMemcChanged: () -> Unit,
     onPlayingChanged: () -> Unit = {},
+    initialPanel: Panel? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var controlsVisible by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
-    var panel by remember { mutableStateOf<Panel?>(null) }
+    var panel by remember { mutableStateOf(initialPanel) }
     var hud by remember { mutableStateOf<Hud?>(null) }
     var skipBadge by remember { mutableStateOf<Boolean?>(null) }
     var scrubbing by remember { mutableStateOf<Double?>(null) }
@@ -246,7 +247,7 @@ fun PlayerScreen(
 @Composable
 private fun GestureLayer(
     enabled: Boolean,
-    controller: PlayerController,
+    controller: PlayerUi,
     onTap: () -> Unit,
     onDoubleTap: (forward: Boolean) -> Unit,
     onHold: (began: Boolean) -> Unit,
@@ -360,7 +361,7 @@ private fun currentBrightness(activity: Activity?): Float {
 
 @Composable
 private fun Controls(
-    controller: PlayerController,
+    controller: PlayerUi,
     title: String,
     subtitle: String,
     subtitleHighlighted: Boolean,
@@ -598,7 +599,7 @@ private fun PanelRow(title: String, selected: Boolean, detail: String? = null, o
 }
 
 @Composable
-private fun TracksPanel(c: PlayerController, onLoadSubtitle: () -> Unit) {
+private fun TracksPanel(c: PlayerUi, onLoadSubtitle: () -> Unit) {
     PanelHeader("SUBTITLES")
     PanelRow("Off", selected = c.selectedSubtitle < 0) { c.selectSubtitle(-1) }
     c.subtitleTracks.forEach { t -> PanelRow(t.name, selected = c.selectedSubtitle == t.id) { c.selectSubtitle(t.id) } }
@@ -635,7 +636,7 @@ private fun StepButton(icon: ImageVector, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SpeedPanel(c: PlayerController) {
+private fun SpeedPanel(c: PlayerUi) {
     PanelHeader("PLAYBACK SPEED")
     speeds.forEach { s -> PanelRow(if (s == 1f) "Normal" else speedLabel(s), selected = s == c.rate) { c.changeRate(s) } }
     Text("Tip: press and hold on the video to play at 2x.", fontSize = 12.sp, color = Palette.textSecondary,
@@ -643,7 +644,7 @@ private fun SpeedPanel(c: PlayerController) {
 }
 
 @Composable
-private fun MemcPanel(c: PlayerController, maxRefresh: Float, onChanged: () -> Unit) {
+private fun MemcPanel(c: PlayerUi, maxRefresh: Float, onChanged: () -> Unit) {
     PanelHeader("SMOOTH MOTION (MEMC)")
     // Only rates this screen can actually show.
     MemcTarget.entries.filter { it.fps <= maxRefresh + 1f }.forEach { t ->
