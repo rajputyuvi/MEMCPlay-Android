@@ -252,9 +252,15 @@ class PlayerActivity : ComponentActivity() {
 
     // endregion
 
+    override fun onStart() {
+        super.onStart()
+        if (::controller.isInitialized) controller.setForeground(true)
+    }
+
     override fun onStop() {
         super.onStop()
         if (!::controller.isInitialized) return
+        controller.setForeground(false)
         // Closing the PiP window, or leaving without PiP, pauses.
         if (!isInPictureInPictureModeCompat()) controller.pause()
     }

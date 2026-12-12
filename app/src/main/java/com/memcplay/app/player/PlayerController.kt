@@ -465,6 +465,12 @@ class PlayerController(
     fun setPictureInPicture(active: Boolean) {
         isPip = active
         renderer?.setPassthrough(active)
+        renderer?.setForeground(!active)
+    }
+
+    /** The player screen is visible (false when the app is in the background). */
+    fun setForeground(visible: Boolean) {
+        if (!isPip) renderer?.setForeground(visible)
     }
 
     /** 0 normal, 1 warm / battery saver, 2 hot. */

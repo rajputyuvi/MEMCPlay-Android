@@ -262,6 +262,29 @@ class MemcRenderer(private val callbacks: Callbacks, context: android.content.Co
 
     fun setPassthrough(on: Boolean) { passthrough = on; handler.post { lastDrawKey = ""; lastStatus = null } }
 
+    /**
+     * The app went to the background or Picture-in-Picture (false), or came back (true). Away,
+     * RIFE rests and nothing counts towards keeping up; back, it gets a fresh start: warm-up runs
+     * (the model is reloaded), the 3 s grace, and another try if it had failed (as on iPhone).
+     */
+    fun setForeground(visible: Boolean) = handler.post {
+        if (inBackground == !visible) return@post
+        inBackground = !visible
+        rifeFrames = 0; fastFrames = 0; shareWindowStart = System.nanoTime(); aiShare = -1
+        if (visible && aiEngine) {
+            rifeFailures = 0
+            rifeLoadFailures = 0
+            aiUnavailable = false
+            val engine = rife
+            if (engine != null) loadRife(engine.model ?: RifeModel.FAST, force = true) else ensureRife()
+        }
+        lastStatus = null
+        lastDrawKey = ""
+    }
+
+    @Volatile private var inBackground = false
+    private var rifeLoadFailures = 0
+
     /** Heat / power from the player: 0 normal, 1 warm or battery saver (lighter), 2 hot (pause). */
     fun setDeviceLoad(level: Int) = handler.post {
         pausedForHeat = level >= 2
@@ -595,7 +618,7 @@ class MemcRenderer(private val callbacks: Callbacks, context: android.content.Co
 
     // region AI engine (RIFE)
 
-    private fun aiActive() = aiEngine && rife?.ready == true && !aiUnavailable
+    private fun aiActive() = aiEngine && rife?.ready == true && !aiUnavailable && !inBackground
 
     private fun ensureRife() {
         if (rife != null) return
@@ -607,16 +630,26 @@ class MemcRenderer(private val callbacks: Callbacks, context: android.content.Co
     }
 
     /** Loads a RIFE size (with warm-up); the fast engine covers every frame meanwhile. */
-    private fun loadRife(m: RifeModel) {
+    private fun loadRife(m: RifeModel, force: Boolean = false) {
         val engine = rife ?: return
-        if (engine.model == m && !engine.failed) return   // already loaded, or loading
+        if (!force && engine.model == m && !engine.failed) return   // already loaded, or loading
         rifePending = -1
         engine.load(m) { ok ->
             handler.post {
                 if (!ok) {
-                    aiUnavailable = true
-                    Log.w(TAG, "AI engine unavailable: using the fast engine")
+                    // Often just a busy moment (e.g. right after Picture-in-Picture): try again in
+                    // 2 s, up to 3 times, before settling on the fast engine (as on iPhone).
+                    rifeLoadFailures++
+                    if (rifeLoadFailures >= 3) {
+                        aiUnavailable = true
+                        Log.w(TAG, "RIFE couldn't load ($rifeLoadFailures tries): using the fast engine")
+                    } else if (!inBackground) {
+                        handler.postDelayed({
+                            if (aiEngine && !inBackground && rife?.ready != true) loadRife(m, force = true)
+                        }, 2000)
+                    }
                 } else {
+                    rifeLoadFailures = 0
                     Log.i(TAG, "RIFE ${m.label} on ${engine.device}")
                 }
                 rifeLoadedAt = System.nanoTime()
@@ -650,7 +683,7 @@ class MemcRenderer(private val callbacks: Callbacks, context: android.content.Co
                 return
             }
         }
-        if (System.nanoTime() - rifeLoadedAt < 3_000_000_000L) return
+        if (inBackground || System.nanoTime() - rifeLoadedAt < 3_000_000_000L) return
         if (share in 0 until 67 && engine.model == RifeModel.BEST) {
             Log.i(TAG, "RIFE ${RifeModel.BEST.label} behind (AI $share%): using ${RifeModel.FAST.label}")
             loadRife(RifeModel.FAST)

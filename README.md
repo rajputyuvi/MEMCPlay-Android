@@ -70,7 +70,9 @@ The MEMC panel (and Settings) has an **Engine** choice: **Fast** (the motion mat
 - **Keep-up rules (as on iPhone):** warm-up runs when a model loads; the start size comes from
   the **speed test** (largest size whose time fits 85% of the gap between the video's frames);
   the first 3 s don't count; if more than 1 in 3 new frames come from the fast engine, it moves to
-  the faster size. RIFE that errors on a device switches to Fast and says so.
+  the faster size. In Picture-in-Picture or the background RIFE rests (real frames only) and
+  nothing counts; coming back gives it a fresh start (warm-up, 3 s grace). If RIFE can't load,
+  it retries every 2 s, up to 3 times, before using Fast (and tries again after PiP/background).
 - **Quality** (PSNR on test clips, motion applied to full frames; higher is better):
 
   | | v4.6 (app 1.2) | 4.25 lite 512×256 | 4.25 lite 768×384 |
