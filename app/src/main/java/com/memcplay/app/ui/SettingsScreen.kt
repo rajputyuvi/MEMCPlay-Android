@@ -1,6 +1,10 @@
 package com.memcplay.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import com.memcplay.app.data.CrashReports
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -181,6 +185,34 @@ fun SettingsScreen(onClose: () -> Unit) {
                     "the app starts at the larger size when the test says it fits the video, and moves to the faster size " +
                     "if it falls behind. Run the test again after updating the app.",
             )
+            // endregion
+
+            // region Crash report
+            var crash by remember { mutableStateOf(CrashReports.latest(context)) }
+            SectionHeader("CRASH REPORT")
+            Card {
+                val c = crash
+                if (c == null) {
+                    InfoRow("Last crash", "None")
+                } else {
+                    InfoRow("Last crash", c.whenText)
+                    Text(c.summary, fontSize = 13.sp, color = Palette.textSecondary, modifier = Modifier.padding(horizontal = 16.dp))
+                    Row(Modifier.fillMaxWidth().padding(8.dp)) {
+                        TextButton(onClick = {
+                            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(Intent.EXTRA_SUBJECT, "MEMC Play crash report")
+                                .putExtra(Intent.EXTRA_TEXT, c.text)
+                            context.startActivity(Intent.createChooser(send, "Share crash report"))
+                        }) { Text("Share report", color = Palette.accent) }
+                        TextButton(onClick = {
+                            val cm = context.getSystemService(ClipboardManager::class.java)
+                            cm?.setPrimaryClip(ClipData.newPlainText("MEMC Play crash report", c.text))
+                        }) { Text("Copy", color = Palette.accent) }
+                        TextButton(onClick = { CrashReports.clear(context); crash = null }) { Text("Clear", color = Palette.textSecondary) }
+                    }
+                }
+            }
+            Footer("If the app closes by itself, open this after restarting it and share the report: it shows where it failed.")
             // endregion
 
             // region About

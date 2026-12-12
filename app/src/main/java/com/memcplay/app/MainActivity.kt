@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.memcplay.app.data.CrashReports.install(this)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         store = LibraryStore.get(this)

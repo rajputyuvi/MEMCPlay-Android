@@ -53,6 +53,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.memcplay.app.data.CrashReports.install(this)
         super.onCreate(savedInstanceState)
         store = LibraryStore.get(this)
         val id = intent.getStringExtra(EXTRA_ID)

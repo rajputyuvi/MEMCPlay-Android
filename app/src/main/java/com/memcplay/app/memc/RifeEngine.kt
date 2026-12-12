@@ -107,6 +107,10 @@ class RifeEngine(private val assets: AssetManager) {
     /** The size loaded (or being loaded). */
     @Volatile var model: RifeModel? = null; private set
     @Volatile private var busy = false
+    /** Native model handle; touched only on the RIFE thread. */
+    private var handle = 0L
+    private var inA: ByteBuffer = ByteBuffer.allocateDirect(0)
+    private var inB: ByteBuffer = ByteBuffer.allocateDirect(0)
     private val outputs = ArrayDeque<FloatBuffer>()
 
     /** True when the loaded size runs on the GPU. */
@@ -120,9 +124,11 @@ class RifeEngine(private val assets: AssetManager) {
         handler.post {
             val name = runCatching {
                 loadLibrary()
-                nativeInit(assets, m.width, m.height, gpu)
+                if (handle != 0L) { nativeRelease(handle); handle = 0L }
+                handle = nativeInit(assets, m.width, m.height, gpu)
+                if (handle != 0L) nativeDevice(handle) else null
             }.onFailure { Log.w(TAG, "RIFE unavailable", it) }.getOrNull()
-            onGpu = name != null && runCatching { nativeUsesGpu() }.getOrDefault(false)
+            onGpu = name != null && runCatching { nativeUsesGpu(handle) }.getOrDefault(false)
             ready = name != null
             failed = name == null
             device = name ?: ""
@@ -141,10 +147,20 @@ class RifeEngine(private val assets: AssetManager) {
     fun submit(seq: Long, a: ByteBuffer, b: ByteBuffer, w: Int, h: Int, done: (Result?) -> Unit): Boolean {
         val m = model
         if (!ready || busy || m == null || m.width != w || m.height != h) return false
+        if (a.capacity() < w * h * 4 || b.capacity() < w * h * 4) return false
         busy = true
+        // Own copies: the renderer reuses its frame buffers, and must not change them mid-run.
+        val bytes = w * h * 4
+        if (inA.capacity() < bytes) {
+            inA = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
+            inB = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
+        }
+        val ca = inA; val cb = inB
+        ca.clear(); a.position(0); a.limit(bytes); ca.put(a); ca.position(0)
+        cb.clear(); b.position(0); b.limit(bytes); cb.put(b); cb.position(0)
         handler.post {
             val out = takeBuffer(w * h * 5)
-            val ms = runCatching { nativeFlow(a, b, w, h, out) }.getOrDefault(-1f)
+            val ms = runCatching { nativeFlow(handle, ca, cb, w, h, out) }.getOrDefault(-1f)
             busy = false
             done(if (ms >= 0) Result(seq, w, h, out.also { it.position(0) }, ms) else null)
         }
@@ -159,11 +175,13 @@ class RifeEngine(private val assets: AssetManager) {
         val result = arrayOfNulls<Float>(1)
         val done = java.util.concurrent.CountDownLatch(1)
         handler.post {
+            var h = 0L
             try {
                 loadLibrary()
-                val name = nativeInit(assets, m.width, m.height, gpu)
-                if (name == null) return@post
-                if (gpu != nativeUsesGpu()) return@post   // asked for the GPU but there is none
+                h = nativeInit(assets, m.width, m.height, gpu)
+                if (h == 0L) return@post
+                if (gpu != nativeUsesGpu(h)) return@post   // asked for the GPU but there is none
+                val name = nativeDevice(h)
                 device = name
                 val a = ByteBuffer.allocateDirect(m.width * m.height * 4).order(ByteOrder.nativeOrder())
                 val b = ByteBuffer.allocateDirect(m.width * m.height * 4).order(ByteOrder.nativeOrder())
@@ -172,12 +190,12 @@ class RifeEngine(private val assets: AssetManager) {
                     b.put(i, ((i * 7 + 24) and 255).toByte())
                 }
                 val out = ByteBuffer.allocateDirect(m.width * m.height * 5 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-                val times = (0 until runs).map { nativeFlow(a, b, m.width, m.height, out) }
+                val times = (0 until runs).map { nativeFlow(h, a, b, m.width, m.height, out) }
                 if (times.all { it >= 0 }) result[0] = (times.sorted()[runs / 2] * 10).roundToInt() / 10f
             } catch (t: Throwable) {
                 Log.w(TAG, "speed test failed", t)
             } finally {
-                runCatching { nativeRelease() }
+                runCatching { if (h != 0L) nativeRelease(h) }
                 done.countDown()
             }
         }
@@ -200,7 +218,8 @@ class RifeEngine(private val assets: AssetManager) {
 
     fun release() {
         handler.post {
-            runCatching { if (loaded) nativeRelease() }
+            runCatching { if (handle != 0L) nativeRelease(handle) }
+            handle = 0L
             ready = false
             thread.quitSafely()
         }
@@ -214,9 +233,10 @@ class RifeEngine(private val assets: AssetManager) {
             if (!loaded) { System.loadLibrary("memcrife"); loaded = true }
         }
 
-        @JvmStatic private external fun nativeInit(assets: AssetManager, w: Int, h: Int, preferGpu: Boolean): String?
-        @JvmStatic private external fun nativeFlow(a: ByteBuffer, b: ByteBuffer, w: Int, h: Int, out: FloatBuffer): Float
-        @JvmStatic private external fun nativeUsesGpu(): Boolean
-        @JvmStatic private external fun nativeRelease()
+        @JvmStatic private external fun nativeInit(assets: AssetManager, w: Int, h: Int, preferGpu: Boolean): Long
+        @JvmStatic private external fun nativeDevice(handle: Long): String
+        @JvmStatic private external fun nativeFlow(handle: Long, a: ByteBuffer, b: ByteBuffer, w: Int, h: Int, out: FloatBuffer): Float
+        @JvmStatic private external fun nativeUsesGpu(handle: Long): Boolean
+        @JvmStatic private external fun nativeRelease(handle: Long)
     }
 }

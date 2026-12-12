@@ -22,7 +22,7 @@ import moderngl
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SHADERS_KT = os.path.join(HERE, "..", "app", "src", "main", "java", "com", "memcplay", "app", "memc", "MemcShaders.kt")
+SHADERS_KT = os.environ.get("MEMC_SHADERS") or os.path.join(HERE, "..", "app", "src", "main", "java", "com", "memcplay", "app", "memc", "MemcShaders.kt")
 
 # (stride in level pixels, search radius, lambda, tie) for levels 1/2, 1/4, 1/8, 1/16 — same as MemcRenderer.
 LEVELS = [(4, 2, 0.003, 0.004), (8, 2, 0.003, 0.004), (8, 2, 0.003, 0.004), (8, 7, 0.0015, 0.004)]
@@ -153,6 +153,7 @@ def main():
     ap.add_argument("--frames", type=int, default=21)
     ap.add_argument("--size", default="1280x720")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--step", type=int, default=2, help="keep every Nth frame; test the N-1 moments between (2 = middle only)")
     args = ap.parse_args()
     size = tuple(int(v) for v in args.size.split("x"))
 
@@ -163,14 +164,17 @@ def main():
         os.makedirs(args.out, exist_ok=True)
 
     rows = []
-    for k in range(0, len(frames) - 2, 2):
-        a_np, truth, b_np = frames[k], frames[k + 1], frames[k + 2]
+    n = args.step
+    for k in range(0, len(frames) - n, n):
+        a_np, b_np = frames[k], frames[k + n]
         a = memc.tex(size, 3); a.write(a_np.tobytes())
         b = memc.tex(size, 3); b.write(b_np.tobytes())
         field, mean_cost, bad = memc.motion(memc.pyramid(a), memc.pyramid(b))
-        mid = memc.interpolate(a, b, field, 0.5)
-        blend = ((a_np.astype(np.uint16) + b_np) // 2).astype(np.uint8)
-        rows.append((psnr(mid, truth), psnr(blend, truth), psnr(a_np, truth), mean_cost, bad))
+        for j in range(1, n):
+            truth = frames[k + j]
+            mid = memc.interpolate(a, b, field, j / n)
+            blend = (a_np * (1 - j / n) + b_np * (j / n)).astype(np.uint8)
+            rows.append((psnr(mid, truth), psnr(blend, truth), psnr(a_np if j * 2 <= n else b_np, truth), mean_cost, bad))
         if args.out and k < 8:
             from PIL import Image
             for name, img in [("memc", mid), ("truth", truth), ("blend", blend)]:

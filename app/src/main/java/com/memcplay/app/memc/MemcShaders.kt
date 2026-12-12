@@ -239,17 +239,23 @@ float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
 void main() {
     vec2 q = vUv * uProcSize;
-    vec4 f = texture(uField, vUv);
-    vec2 v = f.xy;
     float t = uPhase;
-    vec3 ca = texture(uA, (q - t * v) / uProcSize).rgb;
-    vec3 cb = texture(uB, (q + (1.0 - t) * v) / uProcSize).rgb;
+    // Vectors belong to the halfway moment: find the halfway spot p that moves to q by time t
+    // (as in RIFE_INTERP), so moving edges keep their own motion.
+    vec2 p = q;
+    for (int i = 0; i < 3; i++) p = q - texture(uField, p / uProcSize).xy * (t - 0.5);
+    vec4 f = texture(uField, p / uProcSize);
+    vec2 v = f.xy;
+    vec3 ca = texture(uA, (p - 0.5 * v) / uProcSize).rgb;
+    vec3 cb = texture(uB, (p + 0.5 * v) / uProcSize).rgb;
     vec3 mc = mix(ca, cb, t);
 
     // Disagreement between the two sides, and how well this area matched at all.
     float err = abs(luma(ca) - luma(cb));
     float w = smoothstep(0.05, 0.16, err) * 0.85 + smoothstep(0.06, 0.14, f.z) * 0.15;
-    vec3 near = t < 0.5 ? ca : cb;
+    // Where the sides disagree, lean on the nearer real frame, fading over (a hard switch at
+    // the halfway point made such areas pop).
+    vec3 near = mix(ca, cb, smoothstep(0.25, 0.75, t));
     outColor = vec4(mix(mc, near, clamp(w, 0.0, 1.0)), 1.0);
 }
 """
@@ -272,13 +278,19 @@ in vec2 vUv;
 out vec4 outColor;
 void main() {
     float t = clamp(uPhase, 0.001, 0.999);
-    vec4 f = texture(uFlow, vUv);
-    float m = texture(uMask, vUv).r;
     vec2 q = vUv * uProcSize;
-    vec2 fa = f.xy * uFlowScale * (t / 0.5);
-    vec2 fb = f.zw * uFlowScale * ((1.0 - t) / 0.5);
-    vec3 ca = texture(uA, (q + fa) / uProcSize).rgb;
-    vec3 cb = texture(uB, (q + fb) / uProcSize).rgb;
+    // RIFE's motion is pinned to where things are halfway between the frames. For other moments
+    // find that halfway spot p first (p moves to q by time t), so edges of moving things use
+    // their own motion instead of their neighbours' (that mismatch made edges wobble).
+    vec2 p = q;
+    for (int i = 0; i < 3; i++) {
+        vec4 g = texture(uFlow, p / uProcSize);
+        p = q - (g.zw - g.xy) * uFlowScale * (t - 0.5);
+    }
+    vec4 f = texture(uFlow, p / uProcSize);
+    float m = texture(uMask, p / uProcSize).r;
+    vec3 ca = texture(uA, (p + f.xy * uFlowScale) / uProcSize).rgb;
+    vec3 cb = texture(uB, (p + f.zw * uFlowScale) / uProcSize).rgb;
     float w = m * (1.0 - t) / max(m * (1.0 - t) + (1.0 - m) * t, 1e-4);
     outColor = vec4(mix(cb, ca, w), 1.0);
 }

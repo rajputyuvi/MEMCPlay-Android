@@ -28,18 +28,19 @@ namespace {
 // it only ran at the very end; it runs at every stage, so every run failed: "AI 0%".)
 DEFINE_LAYER_CREATOR(Warp)
 
-ncnn::Net* g_net = nullptr;
-bool g_gpu = false;
-bool g_instance = false;
-std::mutex g_lock;
+// One loaded model per RifeEngine (the player's and the speed test's never share one, so one
+// can't free the other's while it runs; in 1.5-1.8 they shared a single global).
+struct Engine {
+    ncnn::Net net;
+    bool gpu = false;
+    std::mutex lock;
+};
 
-void release_locked() {
-    delete g_net;
-    g_net = nullptr;
-}
+std::mutex g_instance_lock;
+bool g_instance = false;
 
 /** One RIFE run on two RGBA frames (w x h); writes flow + mask to dst. Returns ms or a negative code. */
-float run_locked(const unsigned char* p0, const unsigned char* p1, int w, int h, float* dst) {
+float run_locked(ncnn::Net* g_net, const unsigned char* p0, const unsigned char* p1, int w, int h, float* dst) {
     if (!g_net) return -1.f;
     auto start = std::chrono::steady_clock::now();
 
@@ -100,71 +101,82 @@ float run_locked(const unsigned char* p0, const unsigned char* p1, int w, int h,
 
 extern "C" {
 
-JNIEXPORT jstring JNICALL
+/** Loads RIFE 4.6 and warms it up at w x h. Returns a handle (0 on failure). */
+JNIEXPORT jlong JNICALL
 Java_com_memcplay_app_memc_RifeEngine_nativeInit(JNIEnv* env, jclass, jobject assets, jint w, jint h, jboolean preferGpu) {
-    std::lock_guard<std::mutex> guard(g_lock);
-    release_locked();
     AAssetManager* mgr = AAssetManager_fromJava(env, assets);
-    if (!g_instance) { ncnn::create_gpu_instance(); g_instance = true; }
-    int gpus = ncnn::get_gpu_count();
-    g_gpu = preferGpu && gpus > 0;
-
-    g_net = new ncnn::Net();
-    ncnn::Option& opt = g_net->opt;
+    {
+        std::lock_guard<std::mutex> guard(g_instance_lock);
+        if (!g_instance) { ncnn::create_gpu_instance(); g_instance = true; }
+    }
+    auto* e = new Engine();
+    e->gpu = preferGpu && ncnn::get_gpu_count() > 0;
+    ncnn::Option& opt = e->net.opt;
     opt.lightmode = false;            // keep the motion/mask blobs to read them
-    // CPU: the fast ("big") cores only, leaving the GPU free to draw the picture.
-    ncnn::set_cpu_powersave(g_gpu ? 0 : 2);
-    opt.num_threads = g_gpu ? 2 : std::max(1, ncnn::get_physical_big_cpu_count());
-    opt.use_vulkan_compute = g_gpu;
+    // CPU runs use the fast cores' count of threads. (1.6-1.8 also re-pinned ncnn's threads to the
+    // fast cores, which ncnn says isn't thread-safe: it could crash when switching or testing.)
+    opt.num_threads = e->gpu ? 2 : std::max(1, ncnn::get_physical_big_cpu_count());
+    opt.use_vulkan_compute = e->gpu;
     opt.use_fp16_packed = true;
     opt.use_fp16_storage = true;
     opt.use_fp16_arithmetic = true;
     opt.use_packing_layout = true;
-    if (g_gpu) g_net->set_vulkan_device(ncnn::get_default_gpu_index());
-    g_net->register_custom_layer("rife.Warp", Warp_layer_creator);
-
-    if (g_net->load_param(mgr, "rife-v4.6/flownet.param") != 0 || g_net->load_model(mgr, "rife-v4.6/flownet.bin") != 0) {
+    if (e->gpu) e->net.set_vulkan_device(ncnn::get_default_gpu_index());
+    e->net.register_custom_layer("rife.Warp", Warp_layer_creator);
+    if (e->net.load_param(mgr, "rife-v4.6/flownet.param") != 0 || e->net.load_model(mgr, "rife-v4.6/flownet.bin") != 0) {
         LOGW("model failed to load");
-        release_locked();
-        return nullptr;
+        delete e;
+        return 0;
     }
-    std::string device = g_gpu ? std::string(ncnn::get_gpu_info(ncnn::get_default_gpu_index()).device_name()) : std::string("CPU");
     // Warm-up at the working size: the first runs build GPU pipelines and buffers.
-    {
-        std::vector<unsigned char> a(size_t(w) * h * 4), b(a.size());
-        for (size_t i = 0; i < a.size(); i++) { a[i] = (unsigned char)(i * 7); b[i] = (unsigned char)(i * 7 + 24); }
-        std::vector<float> out(size_t(w) * h * 5);
-        for (int i = 0; i < 2; i++) {
-            if (run_locked(a.data(), b.data(), w, h, out.data()) < 0) { LOGW("warm-up failed"); release_locked(); return nullptr; }
-        }
+    std::vector<unsigned char> a(size_t(w) * h * 4), b(a.size());
+    for (size_t i = 0; i < a.size(); i++) { a[i] = (unsigned char)(i * 7); b[i] = (unsigned char)(i * 7 + 24); }
+    std::vector<float> out(size_t(w) * h * 5);
+    for (int i = 0; i < 2; i++) {
+        if (run_locked(&e->net, a.data(), b.data(), w, h, out.data()) < 0) { LOGW("warm-up failed"); delete e; return 0; }
     }
-    LOGI("RIFE 4.6 ready on %s at %dx%d (%d threads)", device.c_str(), w, h, opt.num_threads);
+    LOGI("RIFE 4.6 ready on %s at %dx%d (%d threads)", e->gpu ? "GPU" : "CPU", w, h, opt.num_threads);
+    return reinterpret_cast<jlong>(e);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_memcplay_app_memc_RifeEngine_nativeDevice(JNIEnv* env, jclass, jlong handle) {
+    auto* e = reinterpret_cast<Engine*>(handle);
+    std::string device = e && e->gpu ? std::string(ncnn::get_gpu_info(ncnn::get_default_gpu_index()).device_name()) : std::string("CPU");
     return env->NewStringUTF(device.c_str());
 }
 
 /**
  * rgba0/rgba1: w*h*4 bytes (direct buffers). out: direct float buffer of w*h*5:
  * first w*h*4 interleaved (f0x, f0y, f1x, f1y) in pixels of this size, then w*h mask (weight of
- * frame 0). Flows are for the moment halfway between the frames. Returns milliseconds, or -1.
+ * frame 0). Flows are for the moment halfway between the frames. Returns milliseconds, or < 0.
  */
 JNIEXPORT jfloat JNICALL
-Java_com_memcplay_app_memc_RifeEngine_nativeFlow(JNIEnv* env, jclass, jobject rgba0, jobject rgba1, jint w, jint h, jobject out) {
-    std::lock_guard<std::mutex> guard(g_lock);
-    if (!g_net) return -1.f;
+Java_com_memcplay_app_memc_RifeEngine_nativeFlow(JNIEnv* env, jclass, jlong handle, jobject rgba0, jobject rgba1, jint w, jint h, jobject out) {
+    auto* e = reinterpret_cast<Engine*>(handle);
+    if (!e) return -1.f;
     auto* p0 = static_cast<const unsigned char*>(env->GetDirectBufferAddress(rgba0));
     auto* p1 = static_cast<const unsigned char*>(env->GetDirectBufferAddress(rgba1));
     auto* dst = static_cast<float*>(env->GetDirectBufferAddress(out));
     if (!p0 || !p1 || !dst) return -2.f;
-    return run_locked(p0, p1, w, h, dst);
+    if (env->GetDirectBufferCapacity(out) < jlong(w) * h * 5 || env->GetDirectBufferCapacity(rgba0) < jlong(w) * h * 4 ||
+        env->GetDirectBufferCapacity(rgba1) < jlong(w) * h * 4) return -2.f;
+    std::lock_guard<std::mutex> guard(e->lock);
+    return run_locked(&e->net, p0, p1, w, h, dst);
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_memcplay_app_memc_RifeEngine_nativeUsesGpu(JNIEnv*, jclass) { return g_gpu; }
+Java_com_memcplay_app_memc_RifeEngine_nativeUsesGpu(JNIEnv*, jclass, jlong handle) {
+    auto* e = reinterpret_cast<Engine*>(handle);
+    return e && e->gpu;
+}
 
 JNIEXPORT void JNICALL
-Java_com_memcplay_app_memc_RifeEngine_nativeRelease(JNIEnv*, jclass) {
-    std::lock_guard<std::mutex> guard(g_lock);
-    release_locked();
+Java_com_memcplay_app_memc_RifeEngine_nativeRelease(JNIEnv*, jclass, jlong handle) {
+    auto* e = reinterpret_cast<Engine*>(handle);
+    if (!e) return;
+    { std::lock_guard<std::mutex> guard(e->lock); }
+    delete e;
 }
 
 }  // extern "C"
