@@ -46,6 +46,7 @@ class LibraryActions(
     val importFiles: () -> Unit,
     val importGallery: () -> Unit,
     val addStream: () -> Unit,
+    val openSettings: () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -72,7 +73,14 @@ fun LibraryScreen(store: LibraryStore, actions: LibraryActions, importing: Boole
                         }
                     }
                 },
-                actions = { if (openSeries == null) AddMenu(actions) },
+                actions = {
+                    if (openSeries == null) {
+                        IconButton(onClick = actions.openSettings) {
+                            Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = Palette.textSecondary)
+                        }
+                        AddMenu(actions)
+                    }
+                },
             )
         },
     ) { padding ->

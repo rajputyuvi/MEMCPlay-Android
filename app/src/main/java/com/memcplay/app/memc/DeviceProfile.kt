@@ -39,13 +39,6 @@ object DeviceProfile {
         return 1
     }
 
-    /** RIFE's starting width step (index into the renderer's widths: 192, 256, 320, 384 …) from the GPU tier. */
-    fun rifeStartStep(gpuStep: Int): Int = when (gpuStep) {
-        0 -> 3      // Snapdragon 870-class: 384 px
-        1 -> 1      // 256 px
-        else -> 0   // 192 px
-    }
-
     /** Processing size for a video: its own size, or scaled down to fit [area] pixels. */
     fun processingSize(videoW: Int, videoH: Int, area: Int): Pair<Int, Int> {
         val w = if (videoW > 0) videoW else 1280

@@ -1,5 +1,6 @@
 package com.memcplay.app.memc
 
+import android.content.Context
 import android.content.res.AssetManager
 import android.os.Handler
 import android.os.HandlerThread
@@ -8,14 +9,59 @@ import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import kotlin.math.roundToInt
+
+/** RIFE v4.25 lite sizes shipped with the app (frames are stretched to the size; motion is scaled back). */
+enum class RifeModel(val fileName: String, val width: Int, val height: Int, val label: String) {
+    FAST("rife425_512x256", 512, 256, "512×256"),
+    BEST("rife425_768x384", 768, 384, "768×384");
+
+    /** Speed-test result for this size on this device (ms per frame pair), or null. */
+    fun savedMillis(context: Context): Float? {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return if (prefs.contains(key)) prefs.getFloat(key, 0f) else null
+    }
+
+    fun saveMillis(context: Context, ms: Float?) {
+        val edit = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        if (ms == null) edit.remove(key) else edit.putFloat(key, ms)
+        edit.apply()
+    }
+
+    private val key get() = "rifeMs.$fileName"
+
+    companion object {
+        const val PREFS = "memc"
+        const val VERSION = "4.25 lite"
+
+        /**
+         * The size to start a video with: the largest whose speed-test time fits 85% of the
+         * gap between the video's frames (RIFE runs once per pair of real frames, whatever the
+         * target rate). Untested or nothing fits: the fast size.
+         */
+        fun startFor(context: Context, sourceFps: Double): RifeModel {
+            val budget = 0.85 * 1000.0 / sourceFps.coerceAtLeast(1.0)
+            return entries.reversed().firstOrNull { m -> m.savedMillis(context)?.let { it <= budget } == true } ?: FAST
+        }
+
+        /** Colour band for a speed-test time (same idea as the iPhone app's test). */
+        fun band(ms: Float): Band = when {
+            ms <= 28f -> Band.GREEN     // keeps up with film (24 fps) and 30 fps videos
+            ms <= 35f -> Band.ORANGE    // keeps up with film (24 fps)
+            else -> Band.RED            // part of the frames; the fast engine fills in
+        }
+    }
+
+    enum class Band { GREEN, ORANGE, RED }
+}
 
 /**
- * RIFE (AI frame interpolation, v4.6) through ncnn on the GPU (Vulkan), on its own thread.
+ * RIFE through ncnn on the GPU (Vulkan), on its own thread.
  *
- * The renderer hands it two small copies of neighbouring frames; it returns RIFE's motion and
- * blend mask for the moment halfway between them. One run per pair of real frames serves every
- * in-between frame of that pair (the motion is scaled for other moments), so 120/144 fps costs
- * no more AI work than 60.
+ * The renderer hands it two copies of neighbouring frames at the model's size; it returns
+ * RIFE's motion and blend mask for the moment halfway between them. One run per pair of real
+ * frames serves every in-between frame of that pair (the motion is scaled for other moments),
+ * so 120/144 fps costs no more AI work than 60.
  */
 class RifeEngine(private val assets: AssetManager) {
 
@@ -27,29 +73,39 @@ class RifeEngine(private val assets: AssetManager) {
     @Volatile var ready = false; private set
     @Volatile var failed = false; private set
     @Volatile var device: String = ""; private set
+    /** The size loaded (or being loaded). */
+    @Volatile var model: RifeModel? = null; private set
     @Volatile private var busy = false
     private val outputs = ArrayDeque<FloatBuffer>()
 
-    fun start(onReady: (Boolean) -> Unit) = handler.post {
-        val name = runCatching {
-            loadLibrary()
-            nativeInit(assets, true)
-        }.onFailure { Log.w(TAG, "RIFE unavailable", it) }.getOrNull()
-        ready = name != null
-        failed = name == null
-        device = name ?: ""
-        onReady(ready)
+    /** Loads [m] (with warm-up runs). [onReady] runs on the RIFE thread. */
+    fun load(m: RifeModel, onReady: (Boolean) -> Unit) {
+        busy = true
+        ready = false
+        model = m
+        handler.post {
+            val name = runCatching {
+                loadLibrary()
+                nativeInit(assets, m.fileName, m.width, m.height, true)
+            }.onFailure { Log.w(TAG, "RIFE unavailable", it) }.getOrNull()
+            ready = name != null
+            failed = name == null
+            device = name ?: ""
+            busy = false
+            onReady(ready)
+        }
     }
 
     /** True when a new job would start straight away. */
     val idle: Boolean get() = ready && !busy
 
     /**
-     * Runs RIFE on two RGBA frames of [w]×[h]. [done] is called on the RIFE thread; null means
-     * it failed. Returns false (and does nothing) when the engine is still busy.
+     * Runs RIFE on two RGBA frames at the loaded size. [done] is called on the RIFE thread; null
+     * means it failed. Returns false (and does nothing) when busy or the size doesn't match.
      */
     fun submit(seq: Long, a: ByteBuffer, b: ByteBuffer, w: Int, h: Int, done: (Result?) -> Unit): Boolean {
-        if (!ready || busy) return false
+        val m = model
+        if (!ready || busy || m == null || m.width != w || m.height != h) return false
         busy = true
         handler.post {
             val out = takeBuffer(w * h * 5)
@@ -58,6 +114,39 @@ class RifeEngine(private val assets: AssetManager) {
             done(if (ms >= 0) Result(seq, w, h, out.also { it.position(0) }, ms) else null)
         }
         return true
+    }
+
+    /**
+     * Speed test for one size: loads it, then times [runs] passes on still frames.
+     * Returns the median ms, or null if it couldn't run. Blocks; call on a background thread.
+     */
+    fun measure(m: RifeModel, runs: Int = 6): Float? {
+        val result = arrayOfNulls<Float>(1)
+        val done = java.util.concurrent.CountDownLatch(1)
+        handler.post {
+            try {
+                loadLibrary()
+                val name = nativeInit(assets, m.fileName, m.width, m.height, true)
+                if (name == null) return@post
+                device = name
+                val a = ByteBuffer.allocateDirect(m.width * m.height * 4).order(ByteOrder.nativeOrder())
+                val b = ByteBuffer.allocateDirect(m.width * m.height * 4).order(ByteOrder.nativeOrder())
+                for (i in 0 until m.width * m.height * 4) {
+                    a.put(i, ((i * 7) and 255).toByte())
+                    b.put(i, ((i * 7 + 24) and 255).toByte())
+                }
+                val out = ByteBuffer.allocateDirect(m.width * m.height * 5 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+                val times = (0 until runs).map { nativeFlow(a, b, m.width, m.height, out) }
+                if (times.all { it >= 0 }) result[0] = (times.sorted()[runs / 2] * 10).roundToInt() / 10f
+            } catch (t: Throwable) {
+                Log.w(TAG, "speed test failed", t)
+            } finally {
+                runCatching { nativeRelease() }
+                done.countDown()
+            }
+        }
+        done.await()
+        return result[0]
     }
 
     private fun takeBuffer(floats: Int): FloatBuffer {
@@ -75,7 +164,7 @@ class RifeEngine(private val assets: AssetManager) {
 
     fun release() {
         handler.post {
-            if (ready) runCatching { nativeRelease() }
+            runCatching { if (loaded) nativeRelease() }
             ready = false
             thread.quitSafely()
         }
@@ -89,7 +178,7 @@ class RifeEngine(private val assets: AssetManager) {
             if (!loaded) { System.loadLibrary("memcrife"); loaded = true }
         }
 
-        @JvmStatic private external fun nativeInit(assets: AssetManager, preferGpu: Boolean): String?
+        @JvmStatic private external fun nativeInit(assets: AssetManager, name: String, w: Int, h: Int, preferGpu: Boolean): String?
         @JvmStatic private external fun nativeFlow(a: ByteBuffer, b: ByteBuffer, w: Int, h: Int, out: FloatBuffer): Float
         @JvmStatic private external fun nativeUsesGpu(): Boolean
         @JvmStatic private external fun nativeRelease()

@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var store: LibraryStore
     private var importing by mutableStateOf(false)
     private var streamDialogUrl by mutableStateOf<String?>(null)
+    private var showSettings by mutableStateOf(false)
 
     private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         runImport(uris, playSingle = false)
@@ -53,11 +54,16 @@ class MainActivity : ComponentActivity() {
                 pickGallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
             },
             addStream = { streamDialogUrl = clipboardUrl() ?: "" },
+            openSettings = { showSettings = true },
         )
 
         setContent {
             MemcTheme {
-                LibraryScreen(store, actions, importing)
+                if (showSettings) {
+                    com.memcplay.app.ui.SettingsScreen(onClose = { showSettings = false })
+                } else {
+                    LibraryScreen(store, actions, importing)
+                }
                 streamDialogUrl?.let { initial ->
                     AddStreamDialog(initial, onDismiss = { streamDialogUrl = null }) { title, url ->
                         store.addStream(title, url)

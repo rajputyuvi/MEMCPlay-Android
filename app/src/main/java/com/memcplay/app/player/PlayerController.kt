@@ -408,7 +408,7 @@ class PlayerController(
                     else -> {}
                 }
             }
-        }, context.assets)
+        }, context)
         r.setStrength(memcSmoothness.strength)
         r.setEngine(memcEngine == MemcEngine.AI)
         r.setAspect(aspect)
@@ -494,6 +494,6 @@ class PlayerController(
 
     companion object {
         private const val TAG = "Player"
-        private const val PREF_ENGINE = "engine"
+        private const val PREF_ENGINE = com.memcplay.app.ui.ENGINE_KEY
     }
 }

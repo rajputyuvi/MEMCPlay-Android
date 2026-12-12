@@ -1,17 +1,21 @@
-// RIFE v4.6 for live MEMC: runs the network on a small copy of two frames and returns only its
-// final motion (blob "327": flow for frame 0 in x/y, flow for frame 1 in x/y) and blend mask
-// (blob "332"). The app applies them to the full-size frames on the GPU (MemcShaders.RIFE_INTERP),
-// so the picture stays sharp while the motion comes from the AI model.
+// RIFE v4.25 lite (Practical-RIFE, MIT) for live MEMC, motion step only.
+//
+// The model (assets/rife/rife425_WxH.*, made by tools/rife/convert_rife_ncnn.py from the same
+// network definition as the iOS app) takes two frames stretched to its fixed size and returns
+// the motion for the moment halfway between them (4 channels: offset into frame 0 x/y, into
+// frame 1 x/y, in pixels of that size) and the blend mask (weight of frame 0). The app applies
+// them to the full-size frames on the GPU (MemcShaders.RIFE_INTERP), so the picture stays sharp.
+// Every layer is a standard ncnn layer (GridSample for the warps), so no custom code is needed.
 #include <jni.h>
 #include <android/asset_manager_jni.h>
 #include <android/log.h>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <mutex>
+#include <string>
 #include "net.h"
 #include "gpu.h"
-#include "layer.h"
-#include "rife_ops.h"
 
 #define TAG "RIFE"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -19,37 +23,83 @@
 
 namespace {
 
-// RIFE's "rife.Warp" layer (from rife-ncnn-vulkan, warp.cpp) moves images by the motion found so
-// far between the network's stages, on the GPU. (Version 1.1 had an empty stand-in here, assuming
-// it only ran at the very end; it runs at every stage, so every run failed: "AI 0%".)
-DEFINE_LAYER_CREATOR(Warp)
-
 ncnn::Net* g_net = nullptr;
 bool g_gpu = false;
 bool g_instance = false;
+int g_w = 0, g_h = 0;
 std::mutex g_lock;
 
 void release_locked() {
     delete g_net;
     g_net = nullptr;
+    g_w = g_h = 0;
+}
+
+// One pass of the network on frames a and b (RGBA, g_w x g_h); writes flow + mask into dst.
+// Returns milliseconds or a negative error code.
+float run_locked(const unsigned char* a, const unsigned char* b, float* dst) {
+    const int w = g_w, h = g_h;
+    auto start = std::chrono::steady_clock::now();
+    const float norm[3] = {1 / 255.f, 1 / 255.f, 1 / 255.f};
+    ncnn::Mat in0 = ncnn::Mat::from_pixels(a, ncnn::Mat::PIXEL_RGBA2RGB, w, h);
+    ncnn::Mat in1 = ncnn::Mat::from_pixels(b, ncnn::Mat::PIXEL_RGBA2RGB, w, h);
+    in0.substract_mean_normalize(nullptr, norm);
+    in1.substract_mean_normalize(nullptr, norm);
+    ncnn::Mat timestep(1, 1, 1);
+    timestep.fill(0.5f);
+
+    ncnn::Mat out;
+    {
+        ncnn::Extractor ex = g_net->create_extractor();
+        ex.input("in0", in0);
+        ex.input("in1", in1);
+        ex.input("in2", timestep);
+        int r = ex.extract("out0", out);
+        if (r != 0) { LOGW("extract failed: %d", r); return -3.f; }
+    }
+    ncnn::Mat o = out;
+    if (out.elempack != 1) ncnn::convert_packing(out, o, 1);
+    if (o.elemsize == 2) { ncnn::Mat f32; ncnn::cast_float16_to_float32(o, f32); o = f32; }
+    if (o.elemsize != 4 || o.c < 5 || o.w != w || o.h != h) {
+        LOGW("unexpected output %dx%dx%d elemsize %zu", o.w, o.h, o.c, o.elemsize);
+        return -4.f;
+    }
+    if (dst) {
+        float* f = dst;
+        for (int y = 0; y < h; y++) {
+            const float* c0 = o.channel(0).row(y);
+            const float* c1 = o.channel(1).row(y);
+            const float* c2 = o.channel(2).row(y);
+            const float* c3 = o.channel(3).row(y);
+            for (int x = 0; x < w; x++) { *f++ = c0[x]; *f++ = c1[x]; *f++ = c2[x]; *f++ = c3[x]; }
+        }
+        for (int y = 0; y < h; y++) {
+            const float* m = o.channel(4).row(y);
+            for (int x = 0; x < w; x++) *f++ = 1.f / (1.f + std::exp(-m[x]));  // mask logits → weight
+        }
+    }
+    return std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
 }  // namespace
 
 extern "C" {
 
+/** Loads assets/rife/<name>.param/.bin (name like "rife425_512x256", size w x h) and warms it up. */
 JNIEXPORT jstring JNICALL
-Java_com_memcplay_app_memc_RifeEngine_nativeInit(JNIEnv* env, jclass, jobject assets, jboolean preferGpu) {
+Java_com_memcplay_app_memc_RifeEngine_nativeInit(JNIEnv* env, jclass, jobject assets, jstring jname, jint w, jint h, jboolean preferGpu) {
     std::lock_guard<std::mutex> guard(g_lock);
     release_locked();
     AAssetManager* mgr = AAssetManager_fromJava(env, assets);
+    const char* cname = env->GetStringUTFChars(jname, nullptr);
+    std::string name(cname);
+    env->ReleaseStringUTFChars(jname, cname);
     if (!g_instance) { ncnn::create_gpu_instance(); g_instance = true; }
     int gpus = ncnn::get_gpu_count();
     g_gpu = preferGpu && gpus > 0;
 
     g_net = new ncnn::Net();
     ncnn::Option& opt = g_net->opt;
-    opt.lightmode = false;            // keep the motion/mask blobs to read them
     opt.num_threads = 2;
     opt.use_vulkan_compute = g_gpu;
     opt.use_fp16_packed = true;
@@ -57,84 +107,43 @@ Java_com_memcplay_app_memc_RifeEngine_nativeInit(JNIEnv* env, jclass, jobject as
     opt.use_fp16_arithmetic = true;
     opt.use_packing_layout = true;
     if (g_gpu) g_net->set_vulkan_device(ncnn::get_default_gpu_index());
-    g_net->register_custom_layer("rife.Warp", Warp_layer_creator);
-
-    if (g_net->load_param(mgr, "rife-v4.6/flownet.param") != 0 || g_net->load_model(mgr, "rife-v4.6/flownet.bin") != 0) {
-        LOGW("model failed to load");
+    std::string param = "rife/" + name + ".param", bin = "rife/" + name + ".bin";
+    if (g_net->load_param(mgr, param.c_str()) != 0 || g_net->load_model(mgr, bin.c_str()) != 0) {
+        LOGW("model %s failed to load", name.c_str());
         release_locked();
         return nullptr;
     }
+    g_w = w;
+    g_h = h;
+    // Warm-up: the first runs after loading are slow (GPU shaders get compiled and set up).
+    std::string blank(static_cast<size_t>(w) * h * 4, '\0');
+    for (int i = 0; i < 2; i++) {
+        if (run_locked(reinterpret_cast<const unsigned char*>(blank.data()), reinterpret_cast<const unsigned char*>(blank.data()), nullptr) < 0) {
+            LOGW("warm-up failed");
+            release_locked();
+            return nullptr;
+        }
+    }
     std::string device = g_gpu ? std::string(ncnn::get_gpu_info(ncnn::get_default_gpu_index()).device_name()) : std::string("CPU");
-    LOGI("RIFE ready on %s (gpus=%d)", device.c_str(), gpus);
+    LOGI("RIFE %s ready on %s", name.c_str(), device.c_str());
     return env->NewStringUTF(device.c_str());
 }
 
 /**
- * rgba0/rgba1: w*h*4 bytes (direct buffers). out: direct float buffer of w*h*5:
- * first w*h*4 interleaved (f0x, f0y, f1x, f1y) in pixels of this size, then w*h mask (weight of
- * frame 0). Flows are for the moment halfway between the frames. Returns milliseconds, or -1.
+ * rgba0/rgba1: w*h*4 bytes (direct buffers, the model's size). out: direct float buffer of w*h*5:
+ * w*h*4 interleaved (f0x, f0y, f1x, f1y) in pixels of the model's size, then w*h mask (weight of
+ * frame 0), for the halfway moment. Returns milliseconds, or a negative error code.
  */
 JNIEXPORT jfloat JNICALL
 Java_com_memcplay_app_memc_RifeEngine_nativeFlow(JNIEnv* env, jclass, jobject rgba0, jobject rgba1, jint w, jint h, jobject out) {
     std::lock_guard<std::mutex> guard(g_lock);
     if (!g_net) return -1.f;
+    if (w != g_w || h != g_h) return -5.f;
     auto* p0 = static_cast<const unsigned char*>(env->GetDirectBufferAddress(rgba0));
     auto* p1 = static_cast<const unsigned char*>(env->GetDirectBufferAddress(rgba1));
     auto* dst = static_cast<float*>(env->GetDirectBufferAddress(out));
     if (!p0 || !p1 || !dst) return -2.f;
-    auto start = std::chrono::steady_clock::now();
-
-    const int wp = (w + 31) / 32 * 32;
-    const int hp = (h + 31) / 32 * 32;
-    const float norm[3] = {1 / 255.f, 1 / 255.f, 1 / 255.f};
-    ncnn::Mat in0 = ncnn::Mat::from_pixels(p0, ncnn::Mat::PIXEL_RGBA2RGB, w, h);
-    ncnn::Mat in1 = ncnn::Mat::from_pixels(p1, ncnn::Mat::PIXEL_RGBA2RGB, w, h);
-    in0.substract_mean_normalize(nullptr, norm);
-    in1.substract_mean_normalize(nullptr, norm);
-    ncnn::Mat pad0, pad1;
-    ncnn::copy_make_border(in0, pad0, 0, hp - h, 0, wp - w, ncnn::BORDER_CONSTANT, 0.f);
-    ncnn::copy_make_border(in1, pad1, 0, hp - h, 0, wp - w, ncnn::BORDER_CONSTANT, 0.f);
-    ncnn::Mat timestep(wp, hp, 1);
-    timestep.fill(0.5f);
-
-    ncnn::Mat flow, mask;
-    {
-        ncnn::Extractor ex = g_net->create_extractor();
-        ex.input("in0", pad0);
-        ex.input("in1", pad1);
-        ex.input("in2", timestep);
-        int r = ex.extract("327", flow);
-        if (r == 0) r = ex.extract("332", mask);
-        if (r != 0) { LOGW("extract failed: %d", r); return -3.f; }
-    }
-    // Plain fp32, one value per element.
-    ncnn::Mat flow1 = flow, mask1 = mask;
-    if (flow.elempack != 1) ncnn::convert_packing(flow, flow1, 1);
-    if (mask.elempack != 1) ncnn::convert_packing(mask, mask1, 1);
-    // Half floats from the GPU path: widen to fp32.
-    if (flow1.elemsize == 2) { ncnn::Mat f32; ncnn::cast_float16_to_float32(flow1, f32); flow1 = f32; }
-    if (mask1.elemsize == 2) { ncnn::Mat f32; ncnn::cast_float16_to_float32(mask1, f32); mask1 = f32; }
-    if (flow1.elemsize != 4 || mask1.elemsize != 4 || flow1.c < 4 || flow1.w < w || flow1.h < h) {
-        LOGW("unexpected output %dx%dx%d elemsize %zu", flow1.w, flow1.h, flow1.c, flow1.elemsize);
-        return -4.f;
-    }
-
-    // Interleave flow (cropped to w x h) for a 4-channel texture, then the mask.
-    float* f = dst;
-    for (int y = 0; y < h; y++) {
-        const float* c0 = flow1.channel(0).row(y);
-        const float* c1 = flow1.channel(1).row(y);
-        const float* c2 = flow1.channel(2).row(y);
-        const float* c3 = flow1.channel(3).row(y);
-        for (int x = 0; x < w; x++) {
-            *f++ = c0[x]; *f++ = c1[x]; *f++ = c2[x]; *f++ = c3[x];
-        }
-    }
-    for (int y = 0; y < h; y++) {
-        memcpy(f, mask1.channel(0).row(y), sizeof(float) * w);
-        f += w;
-    }
-    return std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
+    return run_locked(p0, p1, dst);
 }
 
 JNIEXPORT jboolean JNICALL

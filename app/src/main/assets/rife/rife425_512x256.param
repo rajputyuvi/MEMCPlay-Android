@@ -1,0 +1,482 @@
+7767517
+480 611
+Input                    in0                      0 1 in0
+Split                    splitncnn_0              1 6 in0 1 2 3 4 5 6
+Input                    in1                      0 1 in1
+Split                    splitncnn_1              1 6 in1 8 9 10 11 12 13
+Input                    in2                      0 1 in2
+Tile                     repeat_168               1 1 in2 15 -23302=3,1,256,512
+Split                    splitncnn_2              1 5 15 16 17 18 19 20
+Convolution              convrelu_0               1 1 6 21 0=16 1=3 3=2 4=1 5=1 6=432 9=2 -23310=1,2.000000e-01
+Convolution              convrelu_1               1 1 21 22 0=16 1=3 4=1 5=1 6=2304 9=2 -23310=1,2.000000e-01
+Convolution              convrelu_2               1 1 22 23 0=16 1=3 4=1 5=1 6=2304 9=2 -23310=1,2.000000e-01
+Deconvolution            deconv_100               1 1 23 24 0=4 1=4 3=2 4=1 5=1 6=1024
+Split                    splitncnn_3              1 5 24 25 26 27 28 29
+Convolution              convrelu_3               1 1 13 30 0=16 1=3 3=2 4=1 5=1 6=432 9=2 -23310=1,2.000000e-01
+Convolution              convrelu_4               1 1 30 31 0=16 1=3 4=1 5=1 6=2304 9=2 -23310=1,2.000000e-01
+Convolution              convrelu_5               1 1 31 32 0=16 1=3 4=1 5=1 6=2304 9=2 -23310=1,2.000000e-01
+Deconvolution            deconv_101               1 1 32 33 0=4 1=4 3=2 4=1 5=1 6=1024
+Split                    splitncnn_4              1 5 33 34 35 36 37 38
+Concat                   cat_0                    5 1 1 8 25 34 16 39
+Interp                   upsample_16              1 1 39 40 0=2 3=8 4=16
+Convolution              convrelu_6               1 1 40 41 0=96 1=3 3=2 4=1 5=1 6=12960 9=2 -23310=1,2.000000e-01
+Convolution              convrelu_7               1 1 41 42 0=192 1=3 3=2 4=1 5=1 6=165888 9=2 -23310=1,2.000000e-01
+Split                    splitncnn_5              1 2 42 43 44
+MemoryData               net.block0.convblock.0   0 1 45 0=1 1=1 2=192
+Convolution              conv_52                  1 1 44 46 0=192 1=3 4=1 5=1 6=331776
+BinaryOp                 mul_0                    2 1 46 45 47 0=2
+BinaryOp                 add_1                    2 1 47 43 48
+ReLU                     leakyrelu_115            1 1 48 49 0=2.000000e-01
+Split                    splitncnn_6              1 2 49 50 51
+MemoryData               net.block0.convblock.1   0 1 52 0=1 1=1 2=192
+Convolution              conv_53                  1 1 51 53 0=192 1=3 4=1 5=1 6=331776
+BinaryOp                 mul_2                    2 1 53 52 54 0=2
+BinaryOp                 add_3                    2 1 54 50 55
+ReLU                     leakyrelu_116            1 1 55 56 0=2.000000e-01
+Split                    splitncnn_7              1 2 56 57 58
+MemoryData               net.block0.convblock.2   0 1 59 0=1 1=1 2=192
+Convolution              conv_54                  1 1 58 60 0=192 1=3 4=1 5=1 6=331776
+BinaryOp                 mul_4                    2 1 60 59 61 0=2
+BinaryOp                 add_5                    2 1 61 57 62
+ReLU                     leakyrelu_117            1 1 62 63 0=2.000000e-01
+Split                    splitncnn_8              1 2 63 64 65
+MemoryData               net.block0.convblock.3   0 1 66 0=1 1=1 2=192
+Convolution              conv_55                  1 1 65 67 0=192 1=3 4=1 5=1 6=331776
+BinaryOp                 mul_6                    2 1 67 66 68 0=2
+BinaryOp                 add_7                    2 1 68 64 69
+ReLU                     leakyrelu_118            1 1 69 70 0=2.000000e-01
+Split                    splitncnn_9              1 2 70 71 72
+MemoryData               net.block0.convblock.4   0 1 73 0=1 1=1 2=192
+Convolution              conv_56                  1 1 72 74 0=192 1=3 4=1 5=1 6=331776
+BinaryOp                 mul_8                    2 1 74 73 75 0=2
+BinaryOp                 add_9                    2 1 75 71 76
+ReLU                     leakyrelu_119            1 1 76 77 0=2.000000e-01
+Split                    splitncnn_10             1 2 77 78 79
+MemoryData               net.block0.convblock.5   0 1 80 0=1 1=1 2=192
+Convolution              conv_57                  1 1 79 81 0=192 1=3 4=1 5=1 6=331776
+BinaryOp                 mul_10                   2 1 81 80 82 0=2
+BinaryOp                 add_11                   2 1 82 78 83
+ReLU                     leakyrelu_120            1 1 83 84 0=2.000000e-01
+Split                    splitncnn_11             1 2 84 85 86
+MemoryData               net.block0.convblock.6   0 1 87 0=1 1=1 2=192
+Convolution              conv_58                  1 1 86 88 0=192 1=3 4=1 5=1 6=331776
+BinaryOp                 mul_12                   2 1 88 87 89 0=2
+BinaryOp                 add_13                   2 1 89 85 90
+ReLU                     leakyrelu_121            1 1 90 91 0=2.000000e-01
+Split                    splitncnn_12             1 2 91 92 93
+MemoryData               net.block0.convblock.7   0 1 94 0=1 1=1 2=192
+Convolution              conv_59                  1 1 93 95 0=192 1=3 4=1 5=1 6=331776
+BinaryOp                 mul_14                   2 1 95 94 96 0=2
+BinaryOp                 add_15                   2 1 96 92 97
+ReLU                     leakyrelu_122            1 1 97 98 0=2.000000e-01
+Deconvolution            deconv_102               1 1 98 99 0=52 1=4 3=2 4=1 5=1 6=159744
+PixelShuffle             pixelshuffle_163         1 1 99 100 0=2
+Slice                    tensor_split_0           1 3 100 101 102 103 -23300=3,4,1,-233
+BinaryOp                 mul_16                   1 1 101 104 0=2 1=1 2=3.200000e+01
+Interp                   upsample_17              1 1 104 105 0=2 3=16 4=32
+Split                    splitncnn_13             1 3 105 106 107 108
+Interp                   upsample_18              1 1 102 109 0=2 3=16 4=32
+Interp                   upsample_19              1 1 103 110 0=2 3=16 4=32
+Interp                   upsample_20              1 1 5 111 0=2 3=16 4=32
+Interp                   upsample_21              1 1 12 112 0=2 3=16 4=32
+Interp                   upsample_22              1 1 29 113 0=2 3=16 4=32
+Interp                   upsample_23              1 1 38 114 0=2 3=16 4=32
+Interp                   upsample_24              1 1 20 115 0=2 3=16 4=32
+Slice                    tensor_split_1           1 2 106 116 117 -23300=2,2,-233
+BinaryOp                 div_17                   1 1 116 118 0=3 1=1 2=1.600000e+01
+MemoryData               pnnx_fold_horizontal.1   0 1 119 0=32 1=1 2=1
+Split                    splitncnn_0              1 4 119 120 121 122 123
+MemoryData               pnnx_fold_vertical.1     0 1 124 0=1 1=16 2=1
+Split                    splitncnn_1              1 4 124 125 126 127 128
+Slice                    tensor_split_2           1 2 118 129 130 -23300=2,1,-233
+Split                    splitncnn_15             1 2 130 131 132
+Split                    splitncnn_14             1 2 129 133 134
+BinaryOp                 div_18                   1 1 133 135 0=3 1=1 2=1.550000e+01
+BinaryOp                 add_19                   2 1 120 135 136
+BinaryOp                 div_20                   1 1 131 137 0=3 1=1 2=7.500000e+00
+BinaryOp                 add_21                   2 1 125 137 138
+Concat                   cat_1                    2 1 136 138 139
+GridSample               permutegridsample_0      2 1 111 139 140 1=2 2=1 3=1
+BinaryOp                 div_22                   1 1 117 141 0=3 1=1 2=1.600000e+01
+Slice                    tensor_split_3           1 2 141 142 143 -23300=2,1,-233
+Split                    splitncnn_17             1 2 143 144 145
+Split                    splitncnn_16             1 2 142 146 147
+BinaryOp                 div_23                   1 1 146 148 0=3 1=1 2=1.550000e+01
+BinaryOp                 add_24                   2 1 123 148 149
+BinaryOp                 div_25                   1 1 144 150 0=3 1=1 2=7.500000e+00
+BinaryOp                 add_26                   2 1 128 150 151
+Concat                   cat_2                    2 1 149 151 152
+GridSample               permutegridsample_1      2 1 112 152 153 1=2 2=1 3=1
+BinaryOp                 div_27                   1 1 134 154 0=3 1=1 2=1.550000e+01
+BinaryOp                 add_28                   2 1 122 154 155
+BinaryOp                 div_29                   1 1 132 156 0=3 1=1 2=7.500000e+00
+BinaryOp                 add_30                   2 1 127 156 157
+Concat                   cat_3                    2 1 155 157 158
+GridSample               permutegridsample_2      2 1 113 158 159 1=2 2=1 3=1
+BinaryOp                 div_31                   1 1 147 160 0=3 1=1 2=1.550000e+01
+BinaryOp                 add_32                   2 1 121 160 161
+BinaryOp                 div_33                   1 1 145 162 0=3 1=1 2=7.500000e+00
+BinaryOp                 add_34                   2 1 126 162 163
+Concat                   cat_4                    2 1 161 163 164
+GridSample               permutegridsample_3      2 1 114 164 165 1=2 2=1 3=1
+Concat                   cat_5                    7 1 140 153 159 165 115 109 110 166
+BinaryOp                 div_35                   1 1 107 167 0=3 1=1 2=1.600000e+01
+Concat                   cat_6                    2 1 166 167 168
+Convolution              convrelu_8               1 1 168 169 0=64 1=3 3=2 4=1 5=1 6=16128 9=2 -23310=1,2.000000e-01
+Convolution              convrelu_9               1 1 169 170 0=128 1=3 3=2 4=1 5=1 6=73728 9=2 -23310=1,2.000000e-01
+Split                    splitncnn_18             1 2 170 171 172
+MemoryData               net.block1.convblock.0   0 1 173 0=1 1=1 2=128
+Convolution              conv_62                  1 1 172 174 0=128 1=3 4=1 5=1 6=147456
+BinaryOp                 mul_36                   2 1 174 173 175 0=2
+BinaryOp                 add_37                   2 1 175 171 176
+ReLU                     leakyrelu_125            1 1 176 177 0=2.000000e-01
+Split                    splitncnn_19             1 2 177 178 179
+MemoryData               net.block1.convblock.1   0 1 180 0=1 1=1 2=128
+Convolution              conv_63                  1 1 179 181 0=128 1=3 4=1 5=1 6=147456
+BinaryOp                 mul_38                   2 1 181 180 182 0=2
+BinaryOp                 add_39                   2 1 182 178 183
+ReLU                     leakyrelu_126            1 1 183 184 0=2.000000e-01
+Split                    splitncnn_20             1 2 184 185 186
+MemoryData               net.block1.convblock.2   0 1 187 0=1 1=1 2=128
+Convolution              conv_64                  1 1 186 188 0=128 1=3 4=1 5=1 6=147456
+BinaryOp                 mul_40                   2 1 188 187 189 0=2
+BinaryOp                 add_41                   2 1 189 185 190
+ReLU                     leakyrelu_127            1 1 190 191 0=2.000000e-01
+Split                    splitncnn_21             1 2 191 192 193
+MemoryData               net.block1.convblock.3   0 1 194 0=1 1=1 2=128
+Convolution              conv_65                  1 1 193 195 0=128 1=3 4=1 5=1 6=147456
+BinaryOp                 mul_42                   2 1 195 194 196 0=2
+BinaryOp                 add_43                   2 1 196 192 197
+ReLU                     leakyrelu_128            1 1 197 198 0=2.000000e-01
+Split                    splitncnn_22             1 2 198 199 200
+MemoryData               net.block1.convblock.4   0 1 201 0=1 1=1 2=128
+Convolution              conv_66                  1 1 200 202 0=128 1=3 4=1 5=1 6=147456
+BinaryOp                 mul_44                   2 1 202 201 203 0=2
+BinaryOp                 add_45                   2 1 203 199 204
+ReLU                     leakyrelu_129            1 1 204 205 0=2.000000e-01
+Split                    splitncnn_23             1 2 205 206 207
+MemoryData               net.block1.convblock.5   0 1 208 0=1 1=1 2=128
+Convolution              conv_67                  1 1 207 209 0=128 1=3 4=1 5=1 6=147456
+BinaryOp                 mul_46                   2 1 209 208 210 0=2
+BinaryOp                 add_47                   2 1 210 206 211
+ReLU                     leakyrelu_130            1 1 211 212 0=2.000000e-01
+Split                    splitncnn_24             1 2 212 213 214
+MemoryData               net.block1.convblock.6   0 1 215 0=1 1=1 2=128
+Convolution              conv_68                  1 1 214 216 0=128 1=3 4=1 5=1 6=147456
+BinaryOp                 mul_48                   2 1 216 215 217 0=2
+BinaryOp                 add_49                   2 1 217 213 218
+ReLU                     leakyrelu_131            1 1 218 219 0=2.000000e-01
+Split                    splitncnn_25             1 2 219 220 221
+MemoryData               net.block1.convblock.7   0 1 222 0=1 1=1 2=128
+Convolution              conv_69                  1 1 221 223 0=128 1=3 4=1 5=1 6=147456
+BinaryOp                 mul_50                   2 1 223 222 224 0=2
+BinaryOp                 add_51                   2 1 224 220 225
+ReLU                     leakyrelu_132            1 1 225 226 0=2.000000e-01
+Deconvolution            deconv_103               1 1 226 227 0=52 1=4 3=2 4=1 5=1 6=106496
+PixelShuffle             pixelshuffle_164         1 1 227 228 0=2
+Slice                    tensor_split_4           1 3 228 229 230 231 -23300=3,4,1,-233
+Eltwise                  add_53                   2 1 108 229 233 0=1 -23301=2,1.000000e+00,1.600000e+01
+Interp                   upsample_25              1 1 233 234 0=2 3=32 4=64
+Split                    splitncnn_26             1 3 234 235 236 237
+Interp                   upsample_26              1 1 230 238 0=2 3=32 4=64
+Interp                   upsample_27              1 1 231 239 0=2 3=32 4=64
+Interp                   upsample_28              1 1 4 240 0=2 3=32 4=64
+Interp                   upsample_29              1 1 11 241 0=2 3=32 4=64
+Interp                   upsample_30              1 1 28 242 0=2 3=32 4=64
+Interp                   upsample_31              1 1 37 243 0=2 3=32 4=64
+Interp                   upsample_32              1 1 19 244 0=2 3=32 4=64
+Slice                    tensor_split_5           1 2 235 245 246 -23300=2,2,-233
+BinaryOp                 div_54                   1 1 245 247 0=3 1=1 2=8.000000e+00
+MemoryData               pnnx_fold_horizontal3.1  0 1 248 0=64 1=1 2=1
+Split                    splitncnn_2              1 4 248 249 250 251 252
+MemoryData               pnnx_fold_vertical3.1    0 1 253 0=1 1=32 2=1
+Split                    splitncnn_3              1 4 253 254 255 256 257
+Slice                    tensor_split_6           1 2 247 258 259 -23300=2,1,-233
+Split                    splitncnn_28             1 2 259 260 261
+Split                    splitncnn_27             1 2 258 262 263
+BinaryOp                 div_55                   1 1 262 264 0=3 1=1 2=3.150000e+01
+BinaryOp                 add_56                   2 1 249 264 265
+BinaryOp                 div_57                   1 1 260 266 0=3 1=1 2=1.550000e+01
+BinaryOp                 add_58                   2 1 254 266 267
+Concat                   cat_7                    2 1 265 267 268
+GridSample               permutegridsample_4      2 1 240 268 269 1=2 2=1 3=1
+BinaryOp                 div_59                   1 1 246 270 0=3 1=1 2=8.000000e+00
+Slice                    tensor_split_7           1 2 270 271 272 -23300=2,1,-233
+Split                    splitncnn_30             1 2 272 273 274
+Split                    splitncnn_29             1 2 271 275 276
+BinaryOp                 div_60                   1 1 275 277 0=3 1=1 2=3.150000e+01
+BinaryOp                 add_61                   2 1 252 277 278
+BinaryOp                 div_62                   1 1 273 279 0=3 1=1 2=1.550000e+01
+BinaryOp                 add_63                   2 1 257 279 280
+Concat                   cat_8                    2 1 278 280 281
+GridSample               permutegridsample_5      2 1 241 281 282 1=2 2=1 3=1
+BinaryOp                 div_64                   1 1 263 283 0=3 1=1 2=3.150000e+01
+BinaryOp                 add_65                   2 1 251 283 284
+BinaryOp                 div_66                   1 1 261 285 0=3 1=1 2=1.550000e+01
+BinaryOp                 add_67                   2 1 256 285 286
+Concat                   cat_9                    2 1 284 286 287
+GridSample               permutegridsample_6      2 1 242 287 288 1=2 2=1 3=1
+BinaryOp                 div_68                   1 1 276 289 0=3 1=1 2=3.150000e+01
+BinaryOp                 add_69                   2 1 250 289 290
+BinaryOp                 div_70                   1 1 274 291 0=3 1=1 2=1.550000e+01
+BinaryOp                 add_71                   2 1 255 291 292
+Concat                   cat_10                   2 1 290 292 293
+GridSample               permutegridsample_7      2 1 243 293 294 1=2 2=1 3=1
+Concat                   cat_11                   7 1 269 282 288 294 244 238 239 295
+BinaryOp                 div_72                   1 1 236 296 0=3 1=1 2=8.000000e+00
+Concat                   cat_12                   2 1 295 296 297
+Convolution              convrelu_10              1 1 297 298 0=48 1=3 3=2 4=1 5=1 6=12096 9=2 -23310=1,2.000000e-01
+Convolution              convrelu_11              1 1 298 299 0=96 1=3 3=2 4=1 5=1 6=41472 9=2 -23310=1,2.000000e-01
+Split                    splitncnn_31             1 2 299 300 301
+MemoryData               net.block2.convblock.0   0 1 302 0=1 1=1 2=96
+Convolution              conv_72                  1 1 301 303 0=96 1=3 4=1 5=1 6=82944
+BinaryOp                 mul_73                   2 1 303 302 304 0=2
+BinaryOp                 add_74                   2 1 304 300 305
+ReLU                     leakyrelu_135            1 1 305 306 0=2.000000e-01
+Split                    splitncnn_32             1 2 306 307 308
+MemoryData               net.block2.convblock.1   0 1 309 0=1 1=1 2=96
+Convolution              conv_73                  1 1 308 310 0=96 1=3 4=1 5=1 6=82944
+BinaryOp                 mul_75                   2 1 310 309 311 0=2
+BinaryOp                 add_76                   2 1 311 307 312
+ReLU                     leakyrelu_136            1 1 312 313 0=2.000000e-01
+Split                    splitncnn_33             1 2 313 314 315
+MemoryData               net.block2.convblock.2   0 1 316 0=1 1=1 2=96
+Convolution              conv_74                  1 1 315 317 0=96 1=3 4=1 5=1 6=82944
+BinaryOp                 mul_77                   2 1 317 316 318 0=2
+BinaryOp                 add_78                   2 1 318 314 319
+ReLU                     leakyrelu_137            1 1 319 320 0=2.000000e-01
+Split                    splitncnn_34             1 2 320 321 322
+MemoryData               net.block2.convblock.3   0 1 323 0=1 1=1 2=96
+Convolution              conv_75                  1 1 322 324 0=96 1=3 4=1 5=1 6=82944
+BinaryOp                 mul_79                   2 1 324 323 325 0=2
+BinaryOp                 add_80                   2 1 325 321 326
+ReLU                     leakyrelu_138            1 1 326 327 0=2.000000e-01
+Split                    splitncnn_35             1 2 327 328 329
+MemoryData               net.block2.convblock.4   0 1 330 0=1 1=1 2=96
+Convolution              conv_76                  1 1 329 331 0=96 1=3 4=1 5=1 6=82944
+BinaryOp                 mul_81                   2 1 331 330 332 0=2
+BinaryOp                 add_82                   2 1 332 328 333
+ReLU                     leakyrelu_139            1 1 333 334 0=2.000000e-01
+Split                    splitncnn_36             1 2 334 335 336
+MemoryData               net.block2.convblock.5   0 1 337 0=1 1=1 2=96
+Convolution              conv_77                  1 1 336 338 0=96 1=3 4=1 5=1 6=82944
+BinaryOp                 mul_83                   2 1 338 337 339 0=2
+BinaryOp                 add_84                   2 1 339 335 340
+ReLU                     leakyrelu_140            1 1 340 341 0=2.000000e-01
+Split                    splitncnn_37             1 2 341 342 343
+MemoryData               net.block2.convblock.6   0 1 344 0=1 1=1 2=96
+Convolution              conv_78                  1 1 343 345 0=96 1=3 4=1 5=1 6=82944
+BinaryOp                 mul_85                   2 1 345 344 346 0=2
+BinaryOp                 add_86                   2 1 346 342 347
+ReLU                     leakyrelu_141            1 1 347 348 0=2.000000e-01
+Split                    splitncnn_38             1 2 348 349 350
+MemoryData               net.block2.convblock.7   0 1 351 0=1 1=1 2=96
+Convolution              conv_79                  1 1 350 352 0=96 1=3 4=1 5=1 6=82944
+BinaryOp                 mul_87                   2 1 352 351 353 0=2
+BinaryOp                 add_88                   2 1 353 349 354
+ReLU                     leakyrelu_142            1 1 354 355 0=2.000000e-01
+Deconvolution            deconv_104               1 1 355 356 0=52 1=4 3=2 4=1 5=1 6=79872
+PixelShuffle             pixelshuffle_165         1 1 356 357 0=2
+Slice                    tensor_split_8           1 3 357 358 359 360 -23300=3,4,1,-233
+Eltwise                  add_90                   2 1 237 358 362 0=1 -23301=2,1.000000e+00,8.000000e+00
+Interp                   upsample_33              1 1 362 363 0=2 3=64 4=128
+Split                    splitncnn_39             1 3 363 364 365 366
+Interp                   upsample_34              1 1 359 367 0=2 3=64 4=128
+Interp                   upsample_35              1 1 360 368 0=2 3=64 4=128
+Interp                   upsample_36              1 1 3 369 0=2 3=64 4=128
+Interp                   upsample_37              1 1 10 370 0=2 3=64 4=128
+Interp                   upsample_38              1 1 27 371 0=2 3=64 4=128
+Interp                   upsample_39              1 1 36 372 0=2 3=64 4=128
+Interp                   upsample_40              1 1 18 373 0=2 3=64 4=128
+Slice                    tensor_split_9           1 2 364 374 375 -23300=2,2,-233
+BinaryOp                 div_91                   1 1 374 376 0=3 1=1 2=4.000000e+00
+MemoryData               pnnx_fold_horizontal7.1  0 1 377 0=128 1=1 2=1
+Split                    splitncnn_4              1 4 377 378 379 380 381
+MemoryData               pnnx_fold_vertical7.1    0 1 382 0=1 1=64 2=1
+Split                    splitncnn_5              1 4 382 383 384 385 386
+Slice                    tensor_split_10          1 2 376 387 388 -23300=2,1,-233
+Split                    splitncnn_41             1 2 388 389 390
+Split                    splitncnn_40             1 2 387 391 392
+BinaryOp                 div_92                   1 1 391 393 0=3 1=1 2=6.350000e+01
+BinaryOp                 add_93                   2 1 378 393 394
+BinaryOp                 div_94                   1 1 389 395 0=3 1=1 2=3.150000e+01
+BinaryOp                 add_95                   2 1 383 395 396
+Concat                   cat_13                   2 1 394 396 397
+GridSample               permutegridsample_8      2 1 369 397 398 1=2 2=1 3=1
+BinaryOp                 div_96                   1 1 375 399 0=3 1=1 2=4.000000e+00
+Slice                    tensor_split_11          1 2 399 400 401 -23300=2,1,-233
+Split                    splitncnn_43             1 2 401 402 403
+Split                    splitncnn_42             1 2 400 404 405
+BinaryOp                 div_97                   1 1 404 406 0=3 1=1 2=6.350000e+01
+BinaryOp                 add_98                   2 1 381 406 407
+BinaryOp                 div_99                   1 1 402 408 0=3 1=1 2=3.150000e+01
+BinaryOp                 add_100                  2 1 386 408 409
+Concat                   cat_14                   2 1 407 409 410
+GridSample               permutegridsample_9      2 1 370 410 411 1=2 2=1 3=1
+BinaryOp                 div_101                  1 1 392 412 0=3 1=1 2=6.350000e+01
+BinaryOp                 add_102                  2 1 380 412 413
+BinaryOp                 div_103                  1 1 390 414 0=3 1=1 2=3.150000e+01
+BinaryOp                 add_104                  2 1 385 414 415
+Concat                   cat_15                   2 1 413 415 416
+GridSample               permutegridsample_10     2 1 371 416 417 1=2 2=1 3=1
+BinaryOp                 div_105                  1 1 405 418 0=3 1=1 2=6.350000e+01
+BinaryOp                 add_106                  2 1 379 418 419
+BinaryOp                 div_107                  1 1 403 420 0=3 1=1 2=3.150000e+01
+BinaryOp                 add_108                  2 1 384 420 421
+Concat                   cat_16                   2 1 419 421 422
+GridSample               permutegridsample_11     2 1 372 422 423 1=2 2=1 3=1
+Concat                   cat_17                   7 1 398 411 417 423 373 367 368 424
+BinaryOp                 div_109                  1 1 365 425 0=3 1=1 2=4.000000e+00
+Concat                   cat_18                   2 1 424 425 426
+Convolution              convrelu_12              1 1 426 427 0=32 1=3 3=2 4=1 5=1 6=8064 9=2 -23310=1,2.000000e-01
+Convolution              convrelu_13              1 1 427 428 0=64 1=3 3=2 4=1 5=1 6=18432 9=2 -23310=1,2.000000e-01
+Split                    splitncnn_44             1 2 428 429 430
+MemoryData               net.block3.convblock.0   0 1 431 0=1 1=1 2=64
+Convolution              conv_82                  1 1 430 432 0=64 1=3 4=1 5=1 6=36864
+BinaryOp                 mul_110                  2 1 432 431 433 0=2
+BinaryOp                 add_111                  2 1 433 429 434
+ReLU                     leakyrelu_145            1 1 434 435 0=2.000000e-01
+Split                    splitncnn_45             1 2 435 436 437
+MemoryData               net.block3.convblock.1   0 1 438 0=1 1=1 2=64
+Convolution              conv_83                  1 1 437 439 0=64 1=3 4=1 5=1 6=36864
+BinaryOp                 mul_112                  2 1 439 438 440 0=2
+BinaryOp                 add_113                  2 1 440 436 441
+ReLU                     leakyrelu_146            1 1 441 442 0=2.000000e-01
+Split                    splitncnn_46             1 2 442 443 444
+MemoryData               net.block3.convblock.2   0 1 445 0=1 1=1 2=64
+Convolution              conv_84                  1 1 444 446 0=64 1=3 4=1 5=1 6=36864
+BinaryOp                 mul_114                  2 1 446 445 447 0=2
+BinaryOp                 add_115                  2 1 447 443 448
+ReLU                     leakyrelu_147            1 1 448 449 0=2.000000e-01
+Split                    splitncnn_47             1 2 449 450 451
+MemoryData               net.block3.convblock.3   0 1 452 0=1 1=1 2=64
+Convolution              conv_85                  1 1 451 453 0=64 1=3 4=1 5=1 6=36864
+BinaryOp                 mul_116                  2 1 453 452 454 0=2
+BinaryOp                 add_117                  2 1 454 450 455
+ReLU                     leakyrelu_148            1 1 455 456 0=2.000000e-01
+Split                    splitncnn_48             1 2 456 457 458
+MemoryData               net.block3.convblock.4   0 1 459 0=1 1=1 2=64
+Convolution              conv_86                  1 1 458 460 0=64 1=3 4=1 5=1 6=36864
+BinaryOp                 mul_118                  2 1 460 459 461 0=2
+BinaryOp                 add_119                  2 1 461 457 462
+ReLU                     leakyrelu_149            1 1 462 463 0=2.000000e-01
+Split                    splitncnn_49             1 2 463 464 465
+MemoryData               net.block3.convblock.5   0 1 466 0=1 1=1 2=64
+Convolution              conv_87                  1 1 465 467 0=64 1=3 4=1 5=1 6=36864
+BinaryOp                 mul_120                  2 1 467 466 468 0=2
+BinaryOp                 add_121                  2 1 468 464 469
+ReLU                     leakyrelu_150            1 1 469 470 0=2.000000e-01
+Split                    splitncnn_50             1 2 470 471 472
+MemoryData               net.block3.convblock.6   0 1 473 0=1 1=1 2=64
+Convolution              conv_88                  1 1 472 474 0=64 1=3 4=1 5=1 6=36864
+BinaryOp                 mul_122                  2 1 474 473 475 0=2
+BinaryOp                 add_123                  2 1 475 471 476
+ReLU                     leakyrelu_151            1 1 476 477 0=2.000000e-01
+Split                    splitncnn_51             1 2 477 478 479
+MemoryData               net.block3.convblock.7   0 1 480 0=1 1=1 2=64
+Convolution              conv_89                  1 1 479 481 0=64 1=3 4=1 5=1 6=36864
+BinaryOp                 mul_124                  2 1 481 480 482 0=2
+BinaryOp                 add_125                  2 1 482 478 483
+ReLU                     leakyrelu_152            1 1 483 484 0=2.000000e-01
+Deconvolution            deconv_105               1 1 484 485 0=52 1=4 3=2 4=1 5=1 6=53248
+PixelShuffle             pixelshuffle_166         1 1 485 486 0=2
+Slice                    tensor_split_12          1 3 486 487 488 489 -23300=3,4,1,-233
+Eltwise                  add_127                  2 1 366 487 491 0=1 -23301=2,1.000000e+00,4.000000e+00
+Interp                   upsample_41              1 1 491 492 0=2 3=256 4=512
+Split                    splitncnn_52             1 3 492 493 494 495
+Interp                   upsample_42              1 1 488 496 0=2 3=256 4=512
+Interp                   upsample_43              1 1 489 497 0=2 3=256 4=512
+Slice                    tensor_split_13          1 2 494 498 499 -23300=2,2,-233
+MemoryData               pnnx_fold_horizontal11.1 0 1 500 0=512 1=1 2=1
+Split                    splitncnn_6              1 4 500 501 502 503 504
+MemoryData               pnnx_fold_vertical11.1   0 1 505 0=1 1=256 2=1
+Split                    splitncnn_7              1 4 505 506 507 508 509
+Slice                    tensor_split_14          1 2 498 510 511 -23300=2,1,-233
+Split                    splitncnn_54             1 2 511 512 513
+Split                    splitncnn_53             1 2 510 514 515
+BinaryOp                 div_128                  1 1 514 516 0=3 1=1 2=2.555000e+02
+BinaryOp                 add_129                  2 1 501 516 517
+BinaryOp                 div_130                  1 1 512 518 0=3 1=1 2=1.275000e+02
+BinaryOp                 add_131                  2 1 506 518 519
+Concat                   cat_19                   2 1 517 519 520
+GridSample               permutegridsample_12     2 1 2 520 521 1=2 2=1 3=1
+Slice                    tensor_split_15          1 2 499 522 523 -23300=2,1,-233
+Split                    splitncnn_56             1 2 523 524 525
+Split                    splitncnn_55             1 2 522 526 527
+BinaryOp                 div_132                  1 1 526 528 0=3 1=1 2=2.555000e+02
+BinaryOp                 add_133                  2 1 504 528 529
+BinaryOp                 div_134                  1 1 524 530 0=3 1=1 2=1.275000e+02
+BinaryOp                 add_135                  2 1 509 530 531
+Concat                   cat_20                   2 1 529 531 532
+GridSample               permutegridsample_13     2 1 9 532 533 1=2 2=1 3=1
+BinaryOp                 div_136                  1 1 515 534 0=3 1=1 2=2.555000e+02
+BinaryOp                 add_137                  2 1 503 534 535
+BinaryOp                 div_138                  1 1 513 536 0=3 1=1 2=1.275000e+02
+BinaryOp                 add_139                  2 1 508 536 537
+Concat                   cat_21                   2 1 535 537 538
+GridSample               permutegridsample_14     2 1 26 538 539 1=2 2=1 3=1
+BinaryOp                 div_140                  1 1 527 540 0=3 1=1 2=2.555000e+02
+BinaryOp                 add_141                  2 1 502 540 541
+BinaryOp                 div_142                  1 1 525 542 0=3 1=1 2=1.275000e+02
+BinaryOp                 add_143                  2 1 507 542 543
+Concat                   cat_22                   2 1 541 543 544
+GridSample               permutegridsample_15     2 1 35 544 545 1=2 2=1 3=1
+Concat                   cat_23                   7 1 521 533 539 545 17 496 497 546
+Concat                   cat_24                   2 1 546 493 547
+Convolution              convrelu_14              1 1 547 548 0=12 1=3 3=2 4=1 5=1 6=3024 9=2 -23310=1,2.000000e-01
+Convolution              convrelu_15              1 1 548 549 0=24 1=3 3=2 4=1 5=1 6=2592 9=2 -23310=1,2.000000e-01
+Split                    splitncnn_57             1 2 549 550 551
+MemoryData               net.block4.convblock.0   0 1 552 0=1 1=1 2=24
+Convolution              conv_92                  1 1 551 553 0=24 1=3 4=1 5=1 6=5184
+BinaryOp                 mul_144                  2 1 553 552 554 0=2
+BinaryOp                 add_145                  2 1 554 550 555
+ReLU                     leakyrelu_155            1 1 555 556 0=2.000000e-01
+Split                    splitncnn_58             1 2 556 557 558
+MemoryData               net.block4.convblock.1   0 1 559 0=1 1=1 2=24
+Convolution              conv_93                  1 1 558 560 0=24 1=3 4=1 5=1 6=5184
+BinaryOp                 mul_146                  2 1 560 559 561 0=2
+BinaryOp                 add_147                  2 1 561 557 562
+ReLU                     leakyrelu_156            1 1 562 563 0=2.000000e-01
+Split                    splitncnn_59             1 2 563 564 565
+MemoryData               net.block4.convblock.2   0 1 566 0=1 1=1 2=24
+Convolution              conv_94                  1 1 565 567 0=24 1=3 4=1 5=1 6=5184
+BinaryOp                 mul_148                  2 1 567 566 568 0=2
+BinaryOp                 add_149                  2 1 568 564 569
+ReLU                     leakyrelu_157            1 1 569 570 0=2.000000e-01
+Split                    splitncnn_60             1 2 570 571 572
+MemoryData               net.block4.convblock.3   0 1 573 0=1 1=1 2=24
+Convolution              conv_95                  1 1 572 574 0=24 1=3 4=1 5=1 6=5184
+BinaryOp                 mul_150                  2 1 574 573 575 0=2
+BinaryOp                 add_151                  2 1 575 571 576
+ReLU                     leakyrelu_158            1 1 576 577 0=2.000000e-01
+Split                    splitncnn_61             1 2 577 578 579
+MemoryData               net.block4.convblock.4   0 1 580 0=1 1=1 2=24
+Convolution              conv_96                  1 1 579 581 0=24 1=3 4=1 5=1 6=5184
+BinaryOp                 mul_152                  2 1 581 580 582 0=2
+BinaryOp                 add_153                  2 1 582 578 583
+ReLU                     leakyrelu_159            1 1 583 584 0=2.000000e-01
+Split                    splitncnn_62             1 2 584 585 586
+MemoryData               net.block4.convblock.5   0 1 587 0=1 1=1 2=24
+Convolution              conv_97                  1 1 586 588 0=24 1=3 4=1 5=1 6=5184
+BinaryOp                 mul_154                  2 1 588 587 589 0=2
+BinaryOp                 add_155                  2 1 589 585 590
+ReLU                     leakyrelu_160            1 1 590 591 0=2.000000e-01
+Split                    splitncnn_63             1 2 591 592 593
+MemoryData               net.block4.convblock.6   0 1 594 0=1 1=1 2=24
+Convolution              conv_98                  1 1 593 595 0=24 1=3 4=1 5=1 6=5184
+BinaryOp                 mul_156                  2 1 595 594 596 0=2
+BinaryOp                 add_157                  2 1 596 592 597
+ReLU                     leakyrelu_161            1 1 597 598 0=2.000000e-01
+Split                    splitncnn_64             1 2 598 599 600
+MemoryData               net.block4.convblock.7   0 1 601 0=1 1=1 2=24
+Convolution              conv_99                  1 1 600 602 0=24 1=3 4=1 5=1 6=5184
+BinaryOp                 mul_158                  2 1 602 601 603 0=2
+BinaryOp                 add_159                  2 1 603 599 604
+ReLU                     leakyrelu_162            1 1 604 605 0=2.000000e-01
+Deconvolution            deconv_106               1 1 605 606 0=52 1=4 3=2 4=1 5=1 6=19968
+PixelShuffle             pixelshuffle_167         1 1 606 607 0=2
+Split                    splitncnn_65             1 2 607 608 609
+Crop                     slice_0                  1 1 608 610 -23309=1,0 -23310=1,4 -23311=1,0
+Crop                     slice_1                  1 1 609 611 -23309=1,4 -23310=1,5 -23311=1,0
+BinaryOp                 add_160                  2 1 495 610 612
+Concat                   cat_25                   2 1 612 611 out0

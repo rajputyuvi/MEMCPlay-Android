@@ -258,7 +258,7 @@ void main() {
      * AI engine: an in-between frame from RIFE's motion and mask (found on a small copy of the
      * frames, for the halfway moment) applied to the full-size frames. For other moments the
      * motion is scaled and the mask reweighted toward the nearer frame (tested on clips with
-     * tools/rife/rife_eval.py: better than running RIFE again for each moment).
+     * the RIFE comparison in the README: better than running RIFE again for each moment).
      */
     const val RIFE_INTERP = """
 uniform sampler2D uA;

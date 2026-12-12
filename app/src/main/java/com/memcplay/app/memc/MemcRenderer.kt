@@ -37,7 +37,10 @@ import kotlin.math.sqrt
  *
  * All GL work runs on one thread. Public methods may be called from any thread.
  */
-class MemcRenderer(private val callbacks: Callbacks, private val assets: android.content.res.AssetManager) {
+class MemcRenderer(private val callbacks: Callbacks, context: android.content.Context) {
+
+    private val appContext = context.applicationContext
+    private val assets = appContext.assets
 
     interface Callbacks {
         /** The surface VLC should decode into. Called on the main thread. */
@@ -120,8 +123,10 @@ class MemcRenderer(private val callbacks: Callbacks, private val assets: android
     private var rifeSmall: Target? = null
     private var rifeW = 0
     private var rifeH = 0
-    /** Index into RIFE_WIDTHS; adjusted to the device's speed. */
-    private var rifeStep = 2
+    /** When the current RIFE size finished loading (its first seconds don't count for keeping up). */
+    private var rifeLoadedAt = 0L
+    /** The start size was chosen from the speed test for this video's frame rate. */
+    private var rifeSizeChosen = false
     private val rifeInputs = arrayOfNulls<ByteBuffer>(SLOTS)
     private val rifeInputSize = Array(SLOTS) { IntArray(2) }
     private class RifeOut(var flow: Int = 0, var mask: Int = 0, var w: Int = 0, var h: Int = 0)
@@ -597,25 +602,59 @@ class MemcRenderer(private val callbacks: Callbacks, private val assets: android
         val engine = RifeEngine(assets)
         rife = engine
         aiUnavailable = false
-        engine.start { ok ->
+        rifeSizeChosen = false
+        loadRife(RifeModel.FAST)
+    }
+
+    /** Loads a RIFE size (with warm-up); the fast engine covers every frame meanwhile. */
+    private fun loadRife(m: RifeModel) {
+        val engine = rife ?: return
+        if (engine.model == m && !engine.failed) return   // already loaded, or loading
+        rifePending = -1
+        engine.load(m) { ok ->
             handler.post {
                 if (!ok) {
                     aiUnavailable = true
                     Log.w(TAG, "AI engine unavailable: using the fast engine")
                 } else {
-                    rifeStep = DeviceProfile.rifeStartStep(startStep)
-                    Log.i(TAG, "AI engine on ${engine.device}")
+                    Log.i(TAG, "RIFE ${m.label} on ${engine.device}")
                 }
+                rifeLoadedAt = System.nanoTime()
+                rifeFrames = 0; fastFrames = 0; shareWindowStart = System.nanoTime()
                 lastStatus = null
+                lastDrawKey = ""
             }
         }
     }
 
-    /** RIFE's working size for the current video (same shape, [RIFE_WIDTHS] wide). */
+    /** RIFE's working size: the loaded model's (frames are stretched to it). */
     private fun rifeSize(): Pair<Int, Int> {
-        val w = min(RIFE_WIDTHS[rifeStep], procW)
-        val h = ((w.toLong() * procH / procW).toInt() + 1) and 1.inv()
-        return w to max(h, 32)
+        val m = rife?.model ?: RifeModel.FAST
+        return m.width to m.height
+    }
+
+    /**
+     * Keep-up rules (like the iPhone app): once the frame rate is known, start at the largest
+     * size the speed test says fits; after a 3 s grace period, if more than 1 in 3 new frames
+     * had to come from the fast engine, use the faster size.
+     */
+    private fun checkRifeKeepUp(share: Int) {
+        val engine = rife ?: return
+        if (!engine.ready || aiUnavailable) return
+        if (!rifeSizeChosen && framesSeen >= 12) {
+            rifeSizeChosen = true
+            val wanted = RifeModel.startFor(appContext, sourceFps())
+            if (wanted != engine.model) {
+                Log.i(TAG, "Speed test: ${wanted.label} fits ${sourceFps().roundToInt()} fps")
+                loadRife(wanted)
+                return
+            }
+        }
+        if (System.nanoTime() - rifeLoadedAt < 3_000_000_000L) return
+        if (share in 0 until 67 && engine.model == RifeModel.BEST) {
+            Log.i(TAG, "RIFE ${RifeModel.BEST.label} behind (AI $share%): using ${RifeModel.FAST.label}")
+            loadRife(RifeModel.FAST)
+        }
     }
 
     /** Small RGBA copy of a frame for RIFE, read back to memory. */
@@ -703,7 +742,6 @@ class MemcRenderer(private val callbacks: Callbacks, private val assets: android
             lastDrawKey = ""
         }
         engine.recycle(result.data)
-        adaptRifeSize(result.millis)
         submitRife()
     }
 
@@ -747,26 +785,6 @@ class MemcRenderer(private val callbacks: Callbacks, private val assets: android
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         return tex
-    }
-
-    private var rifeSlowRuns = 0
-    private var rifeFastRuns = 0
-
-    /**
-     * Keeps RIFE inside its time budget: it must finish a pair within about 70% of a frame's
-     * time (the rest of the GPU draws the picture). Smaller when it can't, bigger when it can.
-     */
-    private fun adaptRifeSize(ms: Float) {
-        val budget = clock.periodNs / 1e6f * 0.7f
-        if (ms > budget) { rifeSlowRuns++; rifeFastRuns = 0 } else if (ms < budget * 0.45f) { rifeFastRuns++; rifeSlowRuns = 0 }
-        else { rifeSlowRuns = 0; rifeFastRuns = 0 }
-        if (rifeSlowRuns >= 4 && rifeStep > 0) {
-            rifeStep--; rifeSlowRuns = 0
-            Log.i(TAG, "RIFE ${ms.toInt()} ms > ${budget.toInt()} ms: smaller (${RIFE_WIDTHS[rifeStep]} px)")
-        } else if (rifeFastRuns >= 30 && rifeStep < RIFE_WIDTHS.size - 1) {
-            rifeStep++; rifeFastRuns = 0
-            Log.i(TAG, "RIFE ${ms.toInt()} ms: larger (${RIFE_WIDTHS[rifeStep]} px)")
-        }
     }
 
     private fun freeRifeTargets() {
@@ -954,6 +972,7 @@ class MemcRenderer(private val callbacks: Callbacks, private val assets: android
             val total = rifeFrames + fastFrames
             if (total > 0) aiShare = (rifeFrames * 100f / total / 5).roundToInt() * 5
             rifeFrames = 0; fastFrames = 0; shareWindowStart = now
+            if (aiEngine) checkRifeKeepUp(if (total > 0) aiShare else -1)
         }
         val status = when {
             !supported -> MemcStatus(MemcStatus.State.UNSUPPORTED)
@@ -1010,7 +1029,6 @@ class MemcRenderer(private val callbacks: Callbacks, private val assets: android
         private const val SLOTS = KEEP_FRAMES + 2
         private const val FIELD_SLOTS = KEEP_FRAMES + 2
         /** Widths RIFE can work at (height follows the video's shape). */
-        private val RIFE_WIDTHS = intArrayOf(192, 256, 320, 384, 448, 512, 640)
         private const val MAX_AI_DELAY_NS = 400_000_000L
         private const val STATS_W = 16
         private const val STATS_H = 9

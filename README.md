@@ -50,29 +50,40 @@ engine (`app/src/main/java/com/memcplay/app/memc/`):
 - **Safe by design:** with MEMC off, VLC draws straight to the screen and none of the MEMC code
   runs. If MEMC can't get frames from a video, that video switches back to normal playback.
 
-### AI engine (RIFE)
-The MEMC panel has an **Engine** choice: **Fast** (the motion matching above) or **AI (RIFE)**.
-The AI engine works like SVP's RIFE mode, adapted for a phone or tablet GPU:
+### AI engine (RIFE 4.25 lite)
+The MEMC panel (and Settings) has an **Engine** choice: **Fast** (the motion matching above) or
+**AI (RIFE 4.25 lite)**, the same model as the iPhone app:
 
-- **RIFE v4.6** (a neural network for frame interpolation) runs through
-  [ncnn](https://github.com/Tencent/ncnn) on the GPU with Vulkan, on its own thread
-  (`app/src/main/cpp/rife_jni.cpp`).
-- RIFE works on a **small copy** of each pair of frames (starting at 384 px wide on a
-  Snapdragon 870), but MEMC Play doesn't use RIFE's small picture. It takes RIFE's **motion and
-  blend mask** and applies them to the **full-size frames** on the GPU (`RIFE_INTERP`), so the
-  picture stays sharp. In tests, motion from a 384 px copy applied to full size scored 39.0 dB
-  against 36.6 dB for enlarging RIFE's own small picture.
-- **One RIFE run per pair of real frames** covers every in-between frame (for 60, 120 or
-  144 fps), because the motion is scaled for each moment and the mask reweighted toward the nearer
-  frame. That scored better than running RIFE again for each moment.
-- **Never stutters:** the picture runs 160 ms behind the decoder to give RIFE time (more, up to
-  400 ms, on slower GPUs where RIFE needs longer), with sound and subtitles delayed to match. Any in-between frame RIFE hasn't finished is made by the fast
-  engine instead. The status line shows the share, e.g. "MEMC 24 → 60 fps · AI 85%".
-- **Adapts to the device:** RIFE's working size goes down (to 256 px) when it can't finish a pair
-  within ~70% of a frame's time, and up (to 640 px) when there's room.
-- **Quality vs the fast engine** (PSNR on test clips, higher is better): fast pan **38.1 dB vs
-  31.6 dB**, object moving over a background 26.4 vs 25.1, movie trailer 39.0 vs 38.4. RIFE gains
-  most on fast or complex motion.
+- **RIFE v4.25 lite** (Practical-RIFE by hzwer, MIT) runs through [ncnn](https://github.com/Tencent/ncnn)
+  on the GPU with Vulkan, on its own thread (`app/src/main/cpp/rife_jni.cpp`). The network is
+  the iPhone app's (`tools/rife/rife_net.py`, incl. the lighter "IFNetFast" warps), converted with
+  `tools/rife/convert_rife_ncnn.py`; every layer is a standard ncnn layer.
+- **Two sizes:** 512×256 (fast) and 768×384 (best). Frames are **stretched** to the model's
+  size; letterboxing them (black bars) tested much worse on fast pans (27.6 vs 37.7 dB).
+- RIFE only works out the **motion and blend mask**; they're applied to the **full-size frames**
+  on the GPU (`RIFE_INTERP`), so the picture stays sharp (two steps, like the iPhone's 1080p HD).
+- **One RIFE run per pair of real frames** covers every in-between frame (60–144 fps): the
+  motion is scaled for each moment and the mask reweighted toward the nearer frame.
+- **Never stutters:** the picture runs 160 ms behind the decoder (up to 400 ms on slow GPUs),
+  with sound and subtitles delayed to match; any frame RIFE hasn't finished comes from the fast
+  engine. The status line shows the share and RIFE's time, e.g. "AI 85% · 30 ms".
+- **Keep-up rules (as on iPhone):** warm-up runs when a model loads; the start size comes from
+  the **speed test** (largest size whose time fits 85% of the gap between the video's frames);
+  the first 3 s don't count; if more than 1 in 3 new frames come from the fast engine, it moves to
+  the faster size. RIFE that errors on a device switches to Fast and says so.
+- **Quality** (PSNR on test clips, motion applied to full frames; higher is better):
+
+  | | v4.6 (app 1.2) | 4.25 lite 512×256 | 4.25 lite 768×384 |
+  |---|---|---|---|
+  | Movie trailer | 40.1 | 39.8 | **40.7** |
+  | Object over background | 26.4 | 26.5 | **26.8** |
+  | Fast pan | 38.1 | 37.7 | **40.0** |
+  | Time on a PC CPU | ~200 ms | **~88 ms** | ~210 ms |
+
+### Settings
+Gear icon in the library: default MEMC engine, **Test RIFE speed on this device** (each size
+timed on the GPU; green ≤ 28 ms keeps up with film and 30 fps videos, orange ≤ 35 ms with film,
+red = partly Fast engine), and About (version, credits).
 
 ### Checking MEMC without a phone
 - `python3 tools/memc_test.py clip60.mp4` runs the same shaders on a PC (OpenGL). It drops every
@@ -82,11 +93,8 @@ The AI engine works like SVP's RIFE mode, adapted for a phone or tablet GPU:
 - `python3 tools/check_shaders_es.py` compiles every shader with a real OpenGL ES 3.0 compiler.
 - `./gradlew testDebugUnitTest` tests the frame timing (even pacing, no early frames,
   pause/seek).
-- `tools/rife/vk_test.cpp` runs the app's exact RIFE code path on desktop Vulkan (Mesa lavapipe),
-  so GPU-path problems can be found without a phone.
-- `tools/rife/` also has the PC tools used to measure RIFE: `rife_test.cpp` runs the model with ncnn on
-  the CPU, and `rife_eval.py` compares RIFE (full size, small copy, motion on full frames) with
-  the fast engine.
+- `tools/rife/convert_rife_ncnn.py` makes the RIFE models; `tools/rife/rife425_test.cpp` runs one with
+  ncnn on the CPU or on desktop Vulkan (Mesa lavapipe), so the GPU path can be checked without a phone.
 
 ## Building without a PC setup (GitHub Actions)
 Every push to `main` builds the APK. Open the **Actions** tab, open the latest
@@ -152,8 +160,8 @@ tools/                       PC test harness and ES shader check
 - **App ID:** `applicationId` in `app/build.gradle.kts`
 
 ## Licences
-libVLC is LGPL 2.1. ncnn is BSD 3-Clause. RIFE (Huang et al.) and the rife-ncnn-vulkan model
-files are MIT (`app/src/main/assets/rife-v4.6/LICENSE-rife-ncnn-vulkan.txt`).
+libVLC is LGPL 2.1. ncnn is BSD 3-Clause. RIFE v4.25 lite (Practical-RIFE, hzwer) is MIT
+(`app/src/main/assets/rife/LICENSE-RIFE.txt`).
 
 ## Not in this version yet
 PC / network drive (SMB) browsing, night-mode audio, subtitle size, the update notice, and
