@@ -147,7 +147,10 @@ private class FakePlayer : PlayerUi {
     override val aspect = AspectMode.FIT
     override val memcTarget = MemcTarget.FPS120
     override val memcSmoothness = MemcSmoothness.MEDIUM
-    override val memcStatus = MemcStatus(MemcStatus.State.RUNNING, 23.976, 120, 1920, 1080)
+    override val memcStatus = MemcStatus(MemcStatus.State.RUNNING, 23.976, 120, 1920, 1080,
+        aiShare = 85, aiWidth = 384, aiHeight = 216, aiMillis = 30)
+    override val memcEngine = com.memcplay.app.memc.MemcEngine.AI
+    override fun changeMemcEngine(value: com.memcplay.app.memc.MemcEngine) {}
     override fun togglePlay() {}
     override fun seek(seconds: Double) {}
     override fun skip(by: Double) {}

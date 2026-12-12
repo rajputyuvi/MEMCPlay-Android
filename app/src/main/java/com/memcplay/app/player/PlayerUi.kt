@@ -1,6 +1,7 @@
 package com.memcplay.app.player
 
 import com.memcplay.app.memc.AspectMode
+import com.memcplay.app.memc.MemcEngine
 import com.memcplay.app.memc.MemcSmoothness
 import com.memcplay.app.memc.MemcStatus
 import com.memcplay.app.memc.MemcTarget
@@ -25,6 +26,7 @@ interface PlayerUi {
     val memcTarget: MemcTarget
     val memcSmoothness: MemcSmoothness
     val memcStatus: MemcStatus?
+    val memcEngine: MemcEngine
 
     fun togglePlay()
     fun seek(seconds: Double)
@@ -39,4 +41,5 @@ interface PlayerUi {
     fun changeVolumeBoost(percent: Int)
     fun changeMemcTarget(target: MemcTarget)
     fun changeMemcSmoothness(value: MemcSmoothness)
+    fun changeMemcEngine(value: MemcEngine)
 }

@@ -651,6 +651,10 @@ private fun MemcPanel(c: PlayerUi, maxRefresh: Float, onChanged: () -> Unit) {
         PanelRow(t.label, selected = t == c.memcTarget) { c.changeMemcTarget(t); onChanged() }
     }
     if (c.memcTarget != MemcTarget.ORIGINAL) {
+        PanelHeader("ENGINE")
+        com.memcplay.app.memc.MemcEngine.entries.forEach { e ->
+            PanelRow(e.label, selected = e == c.memcEngine, detail = e.detail) { c.changeMemcEngine(e) }
+        }
         PanelHeader("SMOOTHNESS")
         MemcSmoothness.entries.forEach { s ->
             PanelRow(s.label, selected = s == c.memcSmoothness) { c.changeMemcSmoothness(s); onChanged() }
@@ -662,6 +666,14 @@ private fun MemcPanel(c: PlayerUi, maxRefresh: Float, onChanged: () -> Unit) {
         if (status.state == MemcStatus.State.RUNNING && status.width > 0) {
             Text("Processing at ${status.width}×${status.height}", fontSize = 11.sp, color = Color.White.copy(alpha = 0.55f),
                 modifier = Modifier.padding(horizontal = 12.dp))
+        }
+        if (status.state == MemcStatus.State.RUNNING && status.aiWidth > 0) {
+            Text(
+                "AI motion at ${status.aiWidth}×${status.aiHeight}, ~${status.aiMillis} ms per frame pair. " +
+                    "${status.aiShare}% of new frames come from RIFE; the fast engine fills in the rest.",
+                fontSize = 11.sp, color = Color.White.copy(alpha = 0.55f),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+            )
         }
     }
     Text(

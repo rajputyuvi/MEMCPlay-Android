@@ -20,6 +20,10 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # The AI engine (ncnn) needs this NDK version.
+      - name: Android NDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" "cmake;3.22.1" > /dev/null
+
       # Optional: a real signing key for updates and the Play Store (see README).
       - name: Signing key
         env:

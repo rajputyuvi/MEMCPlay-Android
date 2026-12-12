@@ -1,19 +1,60 @@
+import java.net.URI
+import java.util.zip.ZipInputStream
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// ncnn (AI inference, Vulkan) prebuilt for Android, downloaded once into app/ncnn/ (not in git).
+val ncnnVersion = "20261020"
+val ncnnDir = file("ncnn/ncnn-$ncnnVersion-android-vulkan")
+
+val fetchNcnn by tasks.registering {
+    outputs.dir(ncnnDir)
+    onlyIf { !ncnnDir.resolve("arm64-v8a/lib/libncnn.a").exists() }
+    doLast {
+        val url = "https://github.com/Tencent/ncnn/releases/download/$ncnnVersion/ncnn-$ncnnVersion-android-vulkan.zip"
+        logger.lifecycle("Downloading $url")
+        val target = file("ncnn")
+        target.mkdirs()
+        ZipInputStream(URI(url).toURL().openStream().buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val out = target.resolve(entry.name)
+                if (entry.isDirectory) out.mkdirs() else { out.parentFile.mkdirs(); out.outputStream().use { zip.copyTo(it) } }
+            }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(fetchNcnn) }
+
 android {
     namespace = "com.memcplay.app"
     compileSdk = 36
+    // Matches the compiler ncnn was built with.
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "com.memcplay.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DNCNN_ROOT=${ncnnDir.absolutePath}", "-DANDROID_STL=c++_static")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     // Release builds are signed with a Play Store key from GitHub secrets when one is set up

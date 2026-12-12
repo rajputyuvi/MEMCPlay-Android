@@ -50,6 +50,30 @@ engine (`app/src/main/java/com/memcplay/app/memc/`):
 - **Safe by design:** with MEMC off, VLC draws straight to the screen and none of the MEMC code
   runs. If MEMC can't get frames from a video, that video switches back to normal playback.
 
+### AI engine (RIFE)
+The MEMC panel has an **Engine** choice: **Fast** (the motion matching above) or **AI (RIFE)**.
+The AI engine works like SVP's RIFE mode, adapted for a phone or tablet GPU:
+
+- **RIFE v4.6** (a neural network for frame interpolation) runs through
+  [ncnn](https://github.com/Tencent/ncnn) on the GPU with Vulkan, on its own thread
+  (`app/src/main/cpp/rife_jni.cpp`).
+- RIFE works on a **small copy** of each pair of frames (starting at 384 px wide on a
+  Snapdragon 870), but MEMC Play doesn't use RIFE's small picture. It takes RIFE's **motion and
+  blend mask** and applies them to the **full-size frames** on the GPU (`RIFE_INTERP`), so the
+  picture stays sharp. In tests, motion from a 384 px copy applied to full size scored 39.0 dB
+  against 36.6 dB for enlarging RIFE's own small picture.
+- **One RIFE run per pair of real frames** covers every in-between frame (for 60, 120 or
+  144 fps), because the motion is scaled for each moment and the mask reweighted toward the nearer
+  frame. That scored better than running RIFE again for each moment.
+- **Never stutters:** the picture runs 160 ms behind the decoder to give RIFE time, with sound
+  and subtitles delayed to match. Any in-between frame RIFE hasn't finished is made by the fast
+  engine instead. The status line shows the share, e.g. "MEMC 24 → 60 fps · AI 85%".
+- **Adapts to the device:** RIFE's working size goes down (to 256 px) when it can't finish a pair
+  within ~70% of a frame's time, and up (to 640 px) when there's room.
+- **Quality vs the fast engine** (PSNR on test clips, higher is better): fast pan **38.1 dB vs
+  31.6 dB**, object moving over a background 26.4 vs 25.1, movie trailer 39.0 vs 38.4. RIFE gains
+  most on fast or complex motion.
+
 ### Checking MEMC without a phone
 - `python3 tools/memc_test.py clip60.mp4` runs the same shaders on a PC (OpenGL). It drops every
   other frame of a 60 fps clip, rebuilds the missing frames, and compares them with the real
@@ -58,6 +82,9 @@ engine (`app/src/main/java/com/memcplay/app/memc/`):
 - `python3 tools/check_shaders_es.py` compiles every shader with a real OpenGL ES 3.0 compiler.
 - `./gradlew testDebugUnitTest` tests the frame timing (even pacing, no early frames,
   pause/seek).
+- `tools/rife/` has the PC tools used to measure RIFE: `rife_test.cpp` runs the model with ncnn on
+  the CPU, and `rife_eval.py` compares RIFE (full size, small copy, motion on full frames) with
+  the fast engine.
 
 ## Building without a PC setup (GitHub Actions)
 Every push to `main` builds the APK. Open the **Actions** tab, open the latest
@@ -83,7 +110,9 @@ picture looks capped at 60, set **Settings → Display → Refresh rate** to *Cu
 HyperOS can hold some apps at 60 Hz when that's set to "Default".
 
 ## Building on a computer
-Install Android Studio and open this folder, or run:
+Install Android Studio with **NDK 30.0.16248370** and CMake 3.22.1 (SDK Manager → SDK Tools), and
+open this folder, or run the command below. The first build downloads ncnn (~40 MB) into
+`app/ncnn/`.
 ```bash
 ./gradlew assembleRelease     # APKs in app/build/outputs/apk/release/
 ./gradlew testDebugUnitTest   # frame-timing tests
@@ -121,7 +150,8 @@ tools/                       PC test harness and ES shader check
 - **App ID:** `applicationId` in `app/build.gradle.kts`
 
 ## Licences
-libVLC is LGPL 2.1.
+libVLC is LGPL 2.1. ncnn is BSD 3-Clause. RIFE (Huang et al.) and the rife-ncnn-vulkan model
+files are MIT (`app/src/main/assets/rife-v4.6/LICENSE-rife-ncnn-vulkan.txt`).
 
 ## Not in this version yet
 PC / network drive (SMB) browsing, night-mode audio, subtitle size, the update notice, and

@@ -121,7 +121,12 @@ class FrameClock {
          */
         const val DISPLAY_DELAY_NS = 90_000_000L
 
-        /** Real frames kept: enough to span the delay even for 60 fps videos. */
-        const val KEEP_FRAMES = 8
+        /** With the AI engine: extra time for RIFE to finish each pair before it is shown. */
+        const val AI_DISPLAY_DELAY_NS = 160_000_000L
+
+        /** Real frames kept: enough to span the longer delay even for 60 fps videos. */
+        const val KEEP_FRAMES = 12
+
+        fun delayFor(ai: Boolean) = if (ai) AI_DISPLAY_DELAY_NS else DISPLAY_DELAY_NS
     }
 }

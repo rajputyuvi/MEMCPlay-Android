@@ -254,6 +254,46 @@ void main() {
 }
 """
 
+    /**
+     * AI engine: an in-between frame from RIFE's motion and mask (found on a small copy of the
+     * frames, for the halfway moment) applied to the full-size frames. For other moments the
+     * motion is scaled and the mask reweighted toward the nearer frame (tested on clips with
+     * tools/rife/rife_eval.py: better than running RIFE again for each moment).
+     */
+    const val RIFE_INTERP = """
+uniform sampler2D uA;
+uniform sampler2D uB;
+uniform sampler2D uFlow;      // xy: frame A offset, zw: frame B offset (RIFE pixels, halfway)
+uniform sampler2D uMask;      // r: weight of frame A (halfway)
+uniform vec2 uProcSize;
+uniform vec2 uFlowScale;      // processing pixels per RIFE pixel
+uniform float uPhase;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+    float t = clamp(uPhase, 0.001, 0.999);
+    vec4 f = texture(uFlow, vUv);
+    float m = texture(uMask, vUv).r;
+    vec2 q = vUv * uProcSize;
+    vec2 fa = f.xy * uFlowScale * (t / 0.5);
+    vec2 fb = f.zw * uFlowScale * ((1.0 - t) / 0.5);
+    vec3 ca = texture(uA, (q + fa) / uProcSize).rgb;
+    vec3 cb = texture(uB, (q + fb) / uProcSize).rgb;
+    float w = m * (1.0 - t) / max(m * (1.0 - t) + (1.0 - m) * t, 1e-4);
+    outColor = vec4(mix(cb, ca, w), 1.0);
+}
+"""
+
+    /** Copies a frame at a smaller size for RIFE (plain bilinear scale). */
+    const val DOWNSCALE = """
+uniform sampler2D uTex;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+    outColor = vec4(texture(uTex, vUv).rgb, 1.0);
+}
+"""
+
     /** Shows one real frame as it is. */
     const val SHOW = """
 uniform sampler2D uA;

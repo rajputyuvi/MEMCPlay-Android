@@ -29,14 +29,15 @@ import kotlin.math.sqrt
  * VLC decodes into [inputTexture] (a SurfaceTexture) instead of drawing on screen. Every real
  * frame is copied, a brightness pyramid is built, and motion vectors to the previous frame are
  * found on the GPU (see [MemcShaders]). On every screen refresh (Choreographer), the engine
- * works out which moment of the video should be on screen, [DISPLAY_DELAY_NS] behind the
- * decoder so the next real frame is already known, and draws either a real frame or a new
- * in-between frame. VLC's sound and subtitles are delayed by the same amount, so they stay in
+ * works out which moment of the video should be on screen, a little behind the
+ * decoder (90 ms, or 160 ms with the AI engine) so the next real frame is already known, and
+ * draws either a real frame or a new in-between frame. With the AI engine, RIFE's motion is
+ * used for every pair it finishes in time and the fast engine covers the rest. VLC's sound and subtitles are delayed by the same amount, so they stay in
  * sync.
  *
  * All GL work runs on one thread. Public methods may be called from any thread.
  */
-class MemcRenderer(private val callbacks: Callbacks) {
+class MemcRenderer(private val callbacks: Callbacks, private val assets: android.content.res.AssetManager) {
 
     interface Callbacks {
         /** The surface VLC should decode into. Called on the main thread. */
@@ -63,6 +64,8 @@ class MemcRenderer(private val callbacks: Callbacks) {
     @Volatile private var videoW = 0
     @Volatile private var videoH = 0
     @Volatile private var sar = 1f
+    /** AI engine (RIFE) on; the fast engine still covers any frame RIFE hasn't finished. */
+    @Volatile private var aiEngine = false
 
     // endregion
 
@@ -90,6 +93,8 @@ class MemcRenderer(private val callbacks: Callbacks) {
     private var progStats = 0
     private var progInterp = 0
     private var progShow = 0
+    private var progRife = 0
+    private var progDownscale = 0
     private val uniformCache = HashMap<Long, Int>()
 
     private class Target(val tex: Int, val fbo: Int, val w: Int, val h: Int)
@@ -110,6 +115,25 @@ class MemcRenderer(private val callbacks: Callbacks) {
     private var qualityStep = 0
     private var startStep = 0
 
+    // AI engine state (GL thread only, except where noted).
+    private var rife: RifeEngine? = null
+    private var rifeSmall: Target? = null
+    private var rifeW = 0
+    private var rifeH = 0
+    /** Index into RIFE_WIDTHS; adjusted to the device's speed. */
+    private var rifeStep = 2
+    private val rifeInputs = arrayOfNulls<ByteBuffer>(SLOTS)
+    private val rifeInputSize = Array(SLOTS) { IntArray(2) }
+    private class RifeOut(var flow: Int = 0, var mask: Int = 0, var w: Int = 0, var h: Int = 0)
+    private val rifeOuts = Array(FIELD_SLOTS) { RifeOut() }
+    private var rifePending: Long = -1
+    private var rifeMillis = 0f
+    private var rifeFrames = 0
+    private var fastFrames = 0
+    private var aiShare = -1
+    private var aiUnavailable = false
+    private var shareWindowStart = 0L
+
     // endregion
 
     // region Frame timeline (GL thread only)
@@ -118,6 +142,10 @@ class MemcRenderer(private val callbacks: Callbacks) {
         /** Vectors to the previous frame were found and it isn't a scene cut. */
         var pairUsable = false
         var hasPyramid = false
+        /** RIFE's motion for the pair ending at this frame is uploaded. */
+        var rifeReady = false
+        var rifeW = 0
+        var rifeH = 0
     }
 
     private val frames = ArrayDeque<Frame>()
@@ -190,6 +218,18 @@ class MemcRenderer(private val callbacks: Callbacks) {
         if (changed && supported && eglContext != EGL14.EGL_NO_CONTEXT) allocate(qualityStep.coerceAtLeast(stepCap))
         lastDrawKey = ""
     }
+
+    /** Fast or AI engine. */
+    fun setEngine(ai: Boolean) = handler.post {
+        if (aiEngine == ai) return@post
+        aiEngine = ai
+        lastStatus = null
+        lastDrawKey = ""
+        aiShare = -1
+        if (ai) ensureRife() else frames.forEach { it.rifeReady = false }
+    }
+
+    private val delayNs: Long get() = FrameClock.delayFor(aiEngine && !aiUnavailable)
 
     fun setTarget(fps: Int) { targetFps = fps; handler.post { lastDrawKey = ""; lastStatus = null } }
     fun setStrength(value: Float) { strength = value; handler.post { lastDrawKey = "" } }
@@ -305,6 +345,8 @@ class MemcRenderer(private val callbacks: Callbacks) {
         progMedian = program(MemcShaders.MEDIAN) ?: return false
         progStats = program(MemcShaders.STATS) ?: return false
         progInterp = program(MemcShaders.INTERPOLATE) ?: return false
+        progRife = program(MemcShaders.RIFE_INTERP) ?: return false
+        progDownscale = program(MemcShaders.DOWNSCALE) ?: return false
 
         startStep = DeviceProfile.startStep(GLES30.glGetString(GLES30.GL_RENDERER) ?: "")
         qualityStep = startStep
@@ -314,6 +356,9 @@ class MemcRenderer(private val callbacks: Callbacks) {
     }
 
     private fun releaseGl() {
+        rife?.release()
+        rife = null
+        freeRifeTargets()
         freeTargets()
         inputTexture?.release()
         inputTexture = null
@@ -519,12 +564,164 @@ class MemcRenderer(private val callbacks: Callbacks) {
             if (prev != null && prev.hasPyramid && continuous) {
                 frame.pairUsable = findMotion(slots[prev.slot], slot, fields[(seq % FIELD_SLOTS).toInt()])
             }
+            if (aiActive()) {
+                copyForRife(slot, slotIndex)
+                if (frame.pairUsable) rifePending = frame.seq
+            }
         }
         frames.addLast(frame)
         while (frames.size > KEEP_FRAMES) frames.removeFirst()
         seq++
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        submitRife()
     }
+
+    // region AI engine (RIFE)
+
+    private fun aiActive() = aiEngine && rife?.ready == true
+
+    private fun ensureRife() {
+        if (rife != null) return
+        val engine = RifeEngine(assets)
+        rife = engine
+        aiUnavailable = false
+        engine.start { ok ->
+            handler.post {
+                if (!ok) {
+                    aiUnavailable = true
+                    Log.w(TAG, "AI engine unavailable: using the fast engine")
+                } else {
+                    rifeStep = DeviceProfile.rifeStartStep(startStep)
+                    Log.i(TAG, "AI engine on ${engine.device}")
+                }
+                lastStatus = null
+            }
+        }
+    }
+
+    /** RIFE's working size for the current video (same shape, [RIFE_WIDTHS] wide). */
+    private fun rifeSize(): Pair<Int, Int> {
+        val w = min(RIFE_WIDTHS[rifeStep], procW)
+        val h = ((w.toLong() * procH / procW).toInt() + 1) and 1.inv()
+        return w to max(h, 32)
+    }
+
+    /** Small RGBA copy of a frame for RIFE, read back to memory. */
+    private fun copyForRife(slot: Slot, slotIndex: Int) {
+        val (w, h) = rifeSize()
+        var small = rifeSmall
+        if (small == null || small.w != w || small.h != h) {
+            small?.let { GLES30.glDeleteTextures(1, intArrayOf(it.tex), 0); GLES30.glDeleteFramebuffers(1, intArrayOf(it.fbo), 0) }
+            small = Target2(w, h, GLES30.GL_RGBA8, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, true)
+            rifeSmall = small
+        }
+        GLES30.glUseProgram(progDownscale)
+        bindTex(progDownscale, "uTex", 0, slot.color.tex)
+        drawInto(small, progDownscale)
+        var buf = rifeInputs[slotIndex]
+        if (buf == null || buf.capacity() < w * h * 4) {
+            buf = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
+            rifeInputs[slotIndex] = buf
+        }
+        buf!!.position(0)
+        GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+        buf.position(0)
+        rifeInputSize[slotIndex][0] = w
+        rifeInputSize[slotIndex][1] = h
+    }
+
+    /** Starts RIFE on the newest pair waiting, if it is free (older waiting pairs are left to the fast engine). */
+    private fun submitRife() {
+        val engine = rife ?: return
+        if (rifePending < 0 || !engine.idle) return
+        val b = frames.firstOrNull { it.seq == rifePending }
+        val idx = frames.indexOf(b)
+        val a = if (idx > 0) frames[idx - 1] else null
+        rifePending = -1
+        if (a == null || b == null) return
+        val ia = rifeInputs[a.slot] ?: return
+        val ib = rifeInputs[b.slot] ?: return
+        val (wa, ha) = rifeInputSize[a.slot].let { it[0] to it[1] }
+        if (rifeInputSize[b.slot][0] != wa || rifeInputSize[b.slot][1] != ha) return
+        engine.submit(b.seq, ia.duplicate(), ib.duplicate(), wa, ha) { result ->
+            handler.post { onRifeResult(result) }
+        }
+    }
+
+    private fun onRifeResult(result: RifeEngine.Result?) {
+        val engine = rife ?: return
+        if (result == null) { submitRife(); return }
+        rifeMillis = result.millis
+        val frame = frames.firstOrNull { it.seq == result.seq }
+        if (frame != null && eglContext != EGL14.EGL_NO_CONTEXT &&
+            EGL14.eglMakeCurrent(eglDisplay, pbuffer, pbuffer, eglContext)) {
+            val out = rifeOuts[(result.seq % FIELD_SLOTS).toInt()]
+            if (out.w != result.width || out.h != result.height || out.flow == 0) {
+                if (out.flow != 0) GLES30.glDeleteTextures(2, intArrayOf(out.flow, out.mask), 0)
+                out.flow = floatTexture(result.width, result.height, GLES30.GL_RGBA16F, GLES30.GL_RGBA)
+                out.mask = floatTexture(result.width, result.height, GLES30.GL_R16F, GLES30.GL_RED)
+                out.w = result.width
+                out.h = result.height
+            }
+            val data = result.data
+            data.position(0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, out.flow)
+            GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
+            GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, result.width, result.height, GLES30.GL_RGBA, GLES30.GL_FLOAT, data)
+            data.position(result.width * result.height * 4)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, out.mask)
+            GLES30.glTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, result.width, result.height, GLES30.GL_RED, GLES30.GL_FLOAT, data.slice())
+            frame.rifeReady = true
+            frame.rifeW = result.width
+            frame.rifeH = result.height
+            lastDrawKey = ""
+        }
+        engine.recycle(result.data)
+        adaptRifeSize(result.millis)
+        submitRife()
+    }
+
+    private fun floatTexture(w: Int, h: Int, internal: Int, format: Int): Int {
+        val tex = genTexture()
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, internal, w, h, 0, format, GLES30.GL_FLOAT, null)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        return tex
+    }
+
+    private var rifeSlowRuns = 0
+    private var rifeFastRuns = 0
+
+    /**
+     * Keeps RIFE inside its time budget: it must finish a pair within about 70% of a frame's
+     * time (the rest of the GPU draws the picture). Smaller when it can't, bigger when it can.
+     */
+    private fun adaptRifeSize(ms: Float) {
+        val budget = clock.periodNs / 1e6f * 0.7f
+        if (ms > budget) { rifeSlowRuns++; rifeFastRuns = 0 } else if (ms < budget * 0.45f) { rifeFastRuns++; rifeSlowRuns = 0 }
+        else { rifeSlowRuns = 0; rifeFastRuns = 0 }
+        if (rifeSlowRuns >= 4 && rifeStep > 0) {
+            rifeStep--; rifeSlowRuns = 0
+            Log.i(TAG, "RIFE ${ms.toInt()} ms > ${budget.toInt()} ms: smaller (${RIFE_WIDTHS[rifeStep]} px)")
+        } else if (rifeFastRuns >= 30 && rifeStep < RIFE_WIDTHS.size - 1) {
+            rifeStep++; rifeFastRuns = 0
+            Log.i(TAG, "RIFE ${ms.toInt()} ms: larger (${RIFE_WIDTHS[rifeStep]} px)")
+        }
+    }
+
+    private fun freeRifeTargets() {
+        rifeSmall?.let { GLES30.glDeleteTextures(1, intArrayOf(it.tex), 0); GLES30.glDeleteFramebuffers(1, intArrayOf(it.fbo), 0) }
+        rifeSmall = null
+        for (o in rifeOuts) {
+            if (o.flow != 0) GLES30.glDeleteTextures(2, intArrayOf(o.flow, o.mask), 0)
+            o.flow = 0; o.mask = 0; o.w = 0; o.h = 0
+        }
+    }
+
+    // endregion
 
     private fun buildPyramid(slot: Slot) {
         var src = slot.color
@@ -615,14 +812,14 @@ class MemcRenderer(private val callbacks: Callbacks) {
         if (window == EGL14.EGL_NO_SURFACE || frames.isEmpty() || procW == 0) return
         val wanted = interpolationWanted()
         val entries = frames.map { FrameClock.Entry(it.seq, it.time) }
-        val pick = clock.pick(entries, vsync - DISPLAY_DELAY_NS, targetFps, refreshHz, strength) { id ->
+        val pick = clock.pick(entries, vsync - delayNs, targetFps, refreshHz, strength) { id ->
             wanted && frames.firstOrNull { it.seq == id }?.pairUsable == true
         } ?: return
         val a = frames.first { it.seq == pick.a }
         val b = if (pick.b >= 0) frames.first { it.seq == pick.b } else null
         val phase = pick.phase
         val interpolate = b != null
-        val key = if (interpolate) "${a.seq}-${b!!.seq}-${(phase * 1000).roundToInt()}-$outW-$aspect"
+        val key = if (interpolate) "${a.seq}-${b!!.seq}-${(phase * 1000).roundToInt()}-$outW-$aspect-${b.rifeReady}"
             else "${a.seq}-$outW-$aspect"
         if (key == lastDrawKey) return
         if (!EGL14.eglMakeCurrent(eglDisplay, window, window, eglContext)) return
@@ -632,7 +829,20 @@ class MemcRenderer(private val callbacks: Callbacks) {
         GLES30.glClearColor(0f, 0f, 0f, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         val (qx, qy) = quadScale()
-        if (b != null) {
+        val rifeOut = if (b != null && b.rifeReady && aiActive()) rifeOuts[(b.seq % FIELD_SLOTS).toInt()] else null
+        if (b != null && rifeOut != null && rifeOut.w == b.rifeW && rifeOut.h == b.rifeH) {
+            GLES30.glUseProgram(progRife)
+            bindTex(progRife, "uA", 0, slots[a.slot].color.tex)
+            bindTex(progRife, "uB", 1, slots[b.slot].color.tex)
+            bindTex(progRife, "uFlow", 2, rifeOut.flow)
+            bindTex(progRife, "uMask", 3, rifeOut.mask)
+            GLES30.glUniform2f(u(progRife, "uProcSize"), procW.toFloat(), procH.toFloat())
+            GLES30.glUniform2f(u(progRife, "uFlowScale"), procW.toFloat() / rifeOut.w, procH.toFloat() / rifeOut.h)
+            GLES30.glUniform1f(u(progRife, "uPhase"), phase)
+            drawInto(null, progRife, qx, qy)
+            rifeFrames++
+        } else if (b != null) {
+            if (aiActive()) fastFrames++
             GLES30.glUseProgram(progInterp)
             bindTex(progInterp, "uA", 0, slots[a.slot].color.tex)
             bindTex(progInterp, "uB", 1, slots[b.slot].color.tex)
@@ -680,14 +890,27 @@ class MemcRenderer(private val callbacks: Callbacks) {
     }
 
     private fun updateStatus() {
+        // Share of in-between frames made by RIFE over the last 2 seconds, in steps of 5%.
+        val now = System.nanoTime()
+        if (shareWindowStart == 0L) shareWindowStart = now
+        if (now - shareWindowStart > 2_000_000_000L) {
+            val total = rifeFrames + fastFrames
+            if (total > 0) aiShare = (rifeFrames * 100f / total / 5).roundToInt() * 5
+            rifeFrames = 0; fastFrames = 0; shareWindowStart = now
+        }
         val status = when {
             !supported -> MemcStatus(MemcStatus.State.UNSUPPORTED)
             pausedForHeat -> MemcStatus(MemcStatus.State.PAUSED_HEAT)
             framesSeen == 0 && playing && System.nanoTime() - startedAt > 4_000_000_000L -> MemcStatus(MemcStatus.State.NO_FRAMES)
             framesSeen < 8 -> MemcStatus(MemcStatus.State.STARTING)
             sourceFps() >= targetFps * 0.95 -> MemcStatus(MemcStatus.State.ALREADY_SMOOTH, roundFps(sourceFps()))
-            else -> MemcStatus(MemcStatus.State.RUNNING, roundFps(sourceFps()),
-                min(targetFps, refreshHz.roundToInt()), procW, procH)
+            else -> {
+                val (rw, rh) = if (aiActive()) rifeSize() else (0 to 0)
+                MemcStatus(MemcStatus.State.RUNNING, roundFps(sourceFps()), min(targetFps, refreshHz.roundToInt()), procW, procH,
+                    aiShare = if (aiActive()) aiShare.coerceAtLeast(0) else -1, aiWidth = rw, aiHeight = rh,
+                    aiMillis = if (aiActive()) (rifeMillis / 5).roundToInt() * 5 else 0,
+                    aiUnavailable = aiEngine && aiUnavailable)
+            }
         }
         if (status != lastStatus) {
             lastStatus = status
@@ -716,7 +939,7 @@ class MemcRenderer(private val callbacks: Callbacks) {
         private const val TAG = "MEMC"
 
         /** How far the picture runs behind the decoder (sound and subtitles are delayed to match). */
-        const val DISPLAY_DELAY_NS = FrameClock.DISPLAY_DELAY_NS
+        fun delayFor(ai: Boolean) = FrameClock.delayFor(ai)
 
         /** Levels at 1/2, 1/4, 1/8 and 1/16 of the processing size. */
         val LEVELS = listOf(
@@ -729,6 +952,8 @@ class MemcRenderer(private val callbacks: Callbacks) {
         private const val KEEP_FRAMES = FrameClock.KEEP_FRAMES
         private const val SLOTS = KEEP_FRAMES + 2
         private const val FIELD_SLOTS = KEEP_FRAMES + 2
+        /** Widths RIFE can work at (height follows the video's shape). */
+        private val RIFE_WIDTHS = intArrayOf(256, 320, 384, 448, 512, 640)
         private const val STATS_W = 16
         private const val STATS_H = 9
 

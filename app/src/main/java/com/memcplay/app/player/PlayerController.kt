@@ -15,6 +15,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.memcplay.app.data.MediaItem
 import com.memcplay.app.memc.AspectMode
+import com.memcplay.app.memc.FrameClock
+import com.memcplay.app.memc.MemcEngine
 import com.memcplay.app.memc.MemcRenderer
 import com.memcplay.app.memc.MemcSmoothness
 import com.memcplay.app.memc.MemcStatus
@@ -66,6 +68,8 @@ class PlayerController(
     override var memcTarget by mutableStateOf(MemcTarget.ORIGINAL); private set
     override var memcSmoothness by mutableStateOf(MemcSmoothness.LOW); private set
     override var memcStatus by mutableStateOf<MemcStatus?>(null); private set
+    /** Fast or AI (RIFE) engine; one choice for all videos. */
+    override var memcEngine by mutableStateOf(MemcEngine.from(prefs.getInt(PREF_ENGINE, 0))); private set
     /** True while VLC is drawing through the MEMC renderer. */
     var memcActive by mutableStateOf(false); private set
 
@@ -79,6 +83,7 @@ class PlayerController(
     // endregion
 
     private val main = Handler(Looper.getMainLooper())
+    private val prefs get() = context.getSharedPreferences("memc", Context.MODE_PRIVATE)
     private val libVLC = LibVLC(context, arrayListOf(
         "--audio-time-stretch",
         "--http-reconnect",
@@ -264,7 +269,8 @@ class PlayerController(
 
     /** VLC's own delays: the MEMC picture runs a little late, so sound and subtitles wait too. */
     private fun applyDelays() {
-        val memcDelayUs = if (memcActive) MemcRenderer.DISPLAY_DELAY_NS / 1000 else 0L
+        val ai = memcEngine == MemcEngine.AI && memcStatus?.aiUnavailable != true
+        val memcDelayUs = if (memcActive) FrameClock.delayFor(ai) / 1000 else 0L
         player.setAudioDelay(memcDelayUs)
         player.setSpuDelay(memcDelayUs + (subtitleDelay * 1_000_000).toLong())
     }
@@ -385,7 +391,9 @@ class PlayerController(
 
             override fun onStatus(status: MemcStatus) {
                 if (released || !memcActive) return
+                val delayChanged = status.aiUnavailable != (memcStatus?.aiUnavailable == true)
                 memcStatus = status
+                if (delayChanged) applyDelays()
                 when (status.state) {
                     // Nothing came through: go back to normal playback for this video.
                     MemcStatus.State.NO_FRAMES, MemcStatus.State.UNSUPPORTED -> {
@@ -396,8 +404,9 @@ class PlayerController(
                     else -> {}
                 }
             }
-        })
+        }, context.assets)
         r.setStrength(memcSmoothness.strength)
+        r.setEngine(memcEngine == MemcEngine.AI)
         r.setAspect(aspect)
         r.setTarget(memcTarget.fps)
         r.setPassthrough(isPip)
@@ -440,6 +449,14 @@ class PlayerController(
         renderer?.setStrength(value.strength)
     }
 
+    override fun changeMemcEngine(value: MemcEngine) {
+        if (value == memcEngine) return
+        memcEngine = value
+        prefs.edit().putInt(PREF_ENGINE, value.value).apply()
+        renderer?.setEngine(value == MemcEngine.AI)
+        applyDelays()
+    }
+
     /** Picture-in-Picture: real frames only (small window, less battery). */
     fun setPictureInPicture(active: Boolean) {
         isPip = active
@@ -473,5 +490,6 @@ class PlayerController(
 
     companion object {
         private const val TAG = "Player"
+        private const val PREF_ENGINE = "engine"
     }
 }
